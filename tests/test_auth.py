@@ -48,7 +48,7 @@ class AuthTests(unittest.TestCase):
         second=self.app.test_client()
         self.assertIn(b"already used",self.activate(second,code,"another").data)
         self.assertEqual(self.post(second,"/login",username="learner",password="study123").status_code,302)
-        self.assertIn(b"STUDENT WORKSPACE",second.get("/").data)
+        self.assertIn(b"page-student signed-in role-student",second.get("/").data)
         self.assertEqual(self.post(self.student,"/people",name="Invalid",role="teacher").status_code,403)
 
     def test_regenerate_and_expiry(self):
