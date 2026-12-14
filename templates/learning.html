@@ -1,0 +1,39 @@
+{% set teacher = g.user.role=='teacher' %}
+{% macro card_fields(old=none) %}
+{% for side in ['front','back'] %}
+<fieldset><legend>{{ side|capitalize }}</legend>
+<label>Text<textarea name="{{ side }}" maxlength="4000" rows="3">{{ old[side] if old else '' }}</textarea></label>
+{% if old and old[side+'_image'] %}<img class="card-image" src="{{ url_for('learning.card_image',card_id=old.id,side=side) }}" alt="{{ side }} image"><label class="check"><input type="checkbox" name="remove_{{ side }}" value="1">Remove image</label>{% endif %}
+<label>Optional image<input type="file" name="{{ side }}_image" accept="image/png,image/jpeg,image/webp"></label><small>PNG, JPEG or WebP · up to 2 MB per image.</small>
+</fieldset>
+{% endfor %}
+{% endmacro %}
+{% if view=='index' %}
+<div class="eyebrow">{{ 'TEACHER WORKSPACE' if teacher else 'YOUR LEARNING SPACE' }}</div><h1>{{ 'Courses' if teacher else 'Learn' }}</h1>
+{% if teacher %}<details class="panel"><summary>Create course</summary><form class="stack" method="post" action="{{ url_for('learning.create_course') }}">{{ csrf() }}
+<label>Course title<input name="title" value="Minna no Nihongo" maxlength="120" required></label>
+<label>Level<select name="level">{% for level in ['N5','N4','N3','N2'] %}<option>{{ level }}</option>{% endfor %}</select></label>
+<label>Number of lesson slots<input name="lesson_count" type="number" min="1" max="100" value="25" required></label><button class="primary">Create course</button></form></details>{% endif %}
+{% for c in courses %}<a class="panel tile-link" href="{{ url_for('learning.course_detail',cid=c.id) }}"><span class="level-icon">{{ c.level }}</span><span><strong>{{ c.title }}</strong><small>{{ ('Published' if c.published else 'Draft') if teacher else 'Japanese course' }}</small></span><span class="arrow">›</span></a>{% else %}<p>No courses available yet.</p>{% endfor %}
+{% elif view=='course' %}
+<a href="{{ url_for('learning.index') }}">‹ Courses</a><div class="eyebrow">{{ course.level }}</div><h1>{{ course.title }}</h1>
+{% if teacher %}
+<details class="panel"><summary>Course settings</summary><form method="post" class="stack" action="{{ url_for('learning.edit_course',cid=course.id) }}">{{ csrf() }}<label>Title<input name="title" value="{{ course.title }}" required maxlength="120"></label><label class="check"><input type="checkbox" name="published" value="1" {% if course.published %}checked{% endif %}>Published</label><button>Save</button></form></details>
+<details class="panel"><summary>Enrollment</summary>{% for s in students %}<form class="enroll-row" method="post" action="{{ url_for('learning.enroll',cid=course.id) }}">{{ csrf() }}<input type="hidden" name="student_id" value="{{ s.id }}"><span>{{ s.name }}<small>{{ 'Enrolled' if s.enrolled else 'Not enrolled' }}</small></span><button name="action" value="{{ 'remove' if s.enrolled else 'add' }}">{{ 'Remove' if s.enrolled else 'Enroll' }}</button></form>{% else %}<p>Create a student from Home first.</p>{% endfor %}</details>
+{% endif %}
+<h2>Lessons · {{ lessons|length }}</h2>
+{% for l in lessons %}<a class="panel tile-link compact" href="{{ url_for('learning.lesson_detail',lid=l.id) }}"><span class="level-icon">{{ '%02d'|format(l.position) }}</span><strong>{{ l.title }}</strong><span class="arrow">›</span></a>{% endfor %}
+{% if teacher %}<form class="panel stack" method="post" action="{{ url_for('learning.add_lesson',cid=course.id) }}">{{ csrf() }}<label>New lesson<input name="title" required maxlength="120"></label><button>Add lesson</button></form>{% endif %}
+{% elif view=='lesson' %}
+<a href="{{ url_for('learning.course_detail',cid=course.id) }}">‹ {{ course.title }}</a><div class="eyebrow">{{ course.level }} · LESSON {{ lesson.position }}</div><h1>{{ lesson.title }}</h1>
+{% if teacher %}<details class="panel"><summary>Rename lesson</summary><form class="stack" method="post" action="{{ url_for('learning.edit_lesson',lid=lesson.id) }}">{{ csrf() }}<label>Title<input name="title" required value="{{ lesson.title }}" maxlength="120"></label><button>Save</button></form></details>
+<details class="panel" open><summary>Create flashcard set</summary><form class="stack" method="post" action="{{ url_for('learning.add_deck',lid=lesson.id) }}">{{ csrf() }}<label>Set title<input name="title" required maxlength="120" placeholder="Lesson 1 vocabulary"></label><label>Category<input name="category" required maxlength="60" list="categories" placeholder="Vocabulary, Kanji, Grammar, or custom"></label><datalist id="categories"><option>Vocabulary</option><option>Kanji</option><option>Grammar</option><option>Mixed</option></datalist><button class="primary">Create set</button></form></details>{% endif %}
+{% for d in decks %}<a class="panel tile-link" href="{{ url_for('learning.deck_detail',did=d.id) }}"><span class="level-icon">あ</span><span><strong>{{ d.title }}</strong><small>{{ d.category }} · {{ d.card_count }} cards{% if teacher %} · {{ 'Published' if d.published else 'Draft' }}{% endif %}</small></span><span class="arrow">›</span></a>{% else %}<p>No flashcard sets yet.</p>{% endfor %}
+{% elif view=='deck' %}
+<a href="{{ url_for('learning.lesson_detail',lid=lesson.id) }}">‹ {{ lesson.title }}</a><div class="eyebrow">{{ course.level }} · {{ deck.category }}</div><h1>{{ deck.title }}</h1><p>{{ cards|length }} cards</p>
+{% if teacher %}<details class="panel"><summary>Set settings & publishing</summary><form class="stack" method="post" action="{{ url_for('learning.edit_deck',did=deck.id) }}">{{ csrf() }}<label>Title<input name="title" value="{{ deck.title }}" required maxlength="120"></label><label>Category<input name="category" value="{{ deck.category }}" required maxlength="60"></label><label class="check"><input type="checkbox" name="published" value="1" {% if deck.published %}checked{% endif %}>Published</label><button>Save</button></form></details>
+<details class="panel" open><summary>Add flashcard</summary><form class="stack" method="post" enctype="multipart/form-data" action="{{ url_for('learning.add_card',did=deck.id) }}">{{ csrf() }}{{ card_fields() }}<button class="primary">Add card</button></form></details>{% else %}<p>Content preview. Interactive practice and learning records are coming in Phase 3.</p>{% endif %}
+{% for c in cards %}<article class="panel"><small>Card {{ loop.index }}</small><details {% if teacher %}open{% endif %}><summary>Front</summary><p class="card-text">{{ c.front }}</p>{% if c.has_front %}<img class="card-image" src="{{ url_for('learning.card_image',card_id=c.id,side='front') }}" alt="Front image" loading="lazy">{% endif %}</details><details><summary>Back</summary><p class="card-text">{{ c.back }}</p>{% if c.has_back %}<img class="card-image" src="{{ url_for('learning.card_image',card_id=c.id,side='back') }}" alt="Back image" loading="lazy">{% endif %}</details>{% if teacher %}<div class="actions"><a class="button-link" href="{{ url_for('learning.edit_card',card_id=c.id) }}">Edit</a><form method="post" action="{{ url_for('learning.delete_card',card_id=c.id) }}" data-confirm="Delete this card?">{{ csrf() }}<button>Delete</button></form></div>{% endif %}</article>{% endfor %}
+{% elif view=='edit_card' %}
+<a href="{{ url_for('learning.deck_detail',did=deck.id) }}">‹ {{ deck.title }}</a><h1>Edit flashcard</h1><form class="panel stack" method="post" enctype="multipart/form-data">{{ csrf() }}{{ card_fields(card) }}<button class="primary">Save changes</button></form>
+{% endif %}

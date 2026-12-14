@@ -34,7 +34,9 @@ function animate(t){
   }
   frame=requestAnimationFrame(animate);
 }
-document.querySelectorAll("form").forEach(form=>form.addEventListener("submit",()=>{
+document.querySelectorAll("form").forEach(form=>form.addEventListener("submit",(event)=>{
+  if(form.dataset.confirm && !window.confirm(form.dataset.confirm)){event.preventDefault();return;}
+
   loading.hidden=false;if(!reduced){cancelAnimationFrame(frame);history=[];last=0;frame=requestAnimationFrame(animate)}
 }));
 window.addEventListener("pageshow",()=>{loading.hidden=true;cancelAnimationFrame(frame)});

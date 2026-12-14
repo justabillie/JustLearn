@@ -8,6 +8,7 @@ from functools import wraps
 from pathlib import Path
 import hashlib
 import hmac
+from learning import SCHEMA as LEARNING_SCHEMA, register_learning
 
 import click
 from flask import (Flask, abort, flash, g, redirect, render_template,
@@ -59,7 +60,7 @@ def create_app(config=None):
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.getenv("JUSTLEARN_SECURE_COOKIE") == "1",
         PERMANENT_SESSION_LIFETIME=timedelta(days=7),
-        MAX_CONTENT_LENGTH=64 * 1024,
+        MAX_CONTENT_LENGTH=5 * 1024 * 1024,
     )
     if config:
         app.config.update(config)
@@ -80,7 +81,7 @@ def create_app(config=None):
             g.db.close()
 
     def init_db():
-        db().executescript(SCHEMA)
+        db().executescript(SCHEMA + LEARNING_SCHEMA)
         db().commit()
 
     def audit(action, target=None, actor=None):
@@ -388,4 +389,5 @@ def create_app(config=None):
             raise click.ClickException("Owner already exists or username unavailable.")
         click.echo("Owner account created.")
 
+    register_learning(app, db, require)
     return app

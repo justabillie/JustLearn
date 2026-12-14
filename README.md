@@ -1,6 +1,6 @@
 # JustLearn 学
 
-Phase 1 — local authentication foundation. **Not production-ready.** No real student records should be entered until security and deployment acceptance are complete.
+Phase 2 — course management and generic flashcard authoring. **Not production-ready.** No real student records should be entered until security and deployment acceptance are complete.
 
 ## Run locally (Python 3.11+)
     python3 -m venv .venv
@@ -21,4 +21,7 @@ For same-LAN testing only, use flask --app app run --host=0.0.0.0 on a trusted n
 ## Scope
 Phase 1: owner bootstrap, teacher/student invitation, one-time 24-hour activation, regeneration for pending accounts, password approval/change for logged-in students and teachers, session invalidation, role/scoped authorization, local mobile UI, reduced-motion support. Teacher creation is owner-only, teachers manage students they create. Forgotten-password recovery is not yet implemented. A test student is created manually via teacher UI, not hardcoded.
 
-See docs/roadmap.md for the remaining system. No real course content or 3D avatar assets yet. The SVG/CSS brand implementation is a web approximation of the approved 学 direction, not the exact generated branding image.
+See docs/roadmap.md for the remaining system. No textbook content is bundled; author your own cards. No 3D avatar assets yet. The SVG/CSS brand implementation is a web approximation of the approved 学 direction, not the exact generated branding image.
+
+## Phase 2 upgrade and use
+After pulling development, run pip install -r requirements.txt and flask --app app init-db (additive schema; does not reset accounts). Sign in as teacher, open Courses, create the N5 Minna no Nihongo course with 25 lesson slots, enroll your test student, publish the course, create a set in Lesson 1, add cards with text and/or optional pictures on either side, then publish the set. The student can browse assigned published courses and sets. Learning sessions, memorization, revision and tracking are Phase 3. Uploaded images are validated, resized, re-encoded and stored privately in SQLite; production storage and backup decisions remain open.

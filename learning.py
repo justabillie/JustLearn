@@ -1,0 +1,273 @@
+"""Phase 2: scoped course and generic flashcard authoring."""
+import io
+from flask import Blueprint, abort, flash, g, redirect, render_template, request, send_file, url_for
+from PIL import Image, ImageOps, UnidentifiedImageError
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS courses (
+ id INTEGER PRIMARY KEY, teacher_id INTEGER NOT NULL REFERENCES users(id),
+ level TEXT NOT NULL CHECK(level IN ('N5','N4','N3','N2')),
+ title TEXT NOT NULL, published INTEGER NOT NULL DEFAULT 0 CHECK(published IN (0,1))
+);
+CREATE TABLE IF NOT EXISTS lessons (
+ id INTEGER PRIMARY KEY, course_id INTEGER NOT NULL REFERENCES courses(id),
+ position INTEGER NOT NULL CHECK(position>0), title TEXT NOT NULL,
+ UNIQUE(course_id,position)
+);
+CREATE TABLE IF NOT EXISTS enrollments (
+ course_id INTEGER REFERENCES courses(id), student_id INTEGER REFERENCES users(id),
+ PRIMARY KEY(course_id,student_id)
+);
+CREATE TABLE IF NOT EXISTS decks (
+ id INTEGER PRIMARY KEY, lesson_id INTEGER NOT NULL REFERENCES lessons(id),
+ title TEXT NOT NULL, category TEXT NOT NULL,
+ published INTEGER NOT NULL DEFAULT 0 CHECK(published IN (0,1))
+);
+CREATE TABLE IF NOT EXISTS cards (
+ id INTEGER PRIMARY KEY, deck_id INTEGER NOT NULL REFERENCES decks(id),
+ front TEXT NOT NULL DEFAULT '', back TEXT NOT NULL DEFAULT '',
+ front_image BLOB, back_image BLOB,
+ CHECK(length(front)>0 OR front_image IS NOT NULL),
+ CHECK(length(back)>0 OR back_image IS NOT NULL)
+);
+"""
+Image.MAX_IMAGE_PIXELS = 16_000_000
+
+def register_learning(app, db, require):
+    bp = Blueprint("learning", __name__, url_prefix="/learn")
+    def page(view, **kw):
+        return render_template("app.html", page="learning", view=view, **kw)
+
+    def course(cid, write=False):
+        row=db().execute("SELECT * FROM courses WHERE id=?",(cid,)).fetchone()
+        if not row: abort(404)
+        if g.user["role"]=="teacher":
+            if not (g.user["owner"] or row["teacher_id"]==g.user["id"]): abort(403)
+        elif write or not row["published"] or not db().execute(
+            "SELECT 1 FROM enrollments WHERE course_id=? AND student_id=?",(cid,g.user["id"])).fetchone():
+            abort(403)
+        return row
+
+    def lesson(lid, write=False):
+        row=db().execute("SELECT * FROM lessons WHERE id=?",(lid,)).fetchone()
+        if not row: abort(404)
+        return row,course(row["course_id"],write)
+
+    def deck(did, write=False):
+        row=db().execute("SELECT * FROM decks WHERE id=?",(did,)).fetchone()
+        if not row: abort(404)
+        l,c=lesson(row["lesson_id"],write)
+        if g.user["role"]=="student" and not row["published"]: abort(403)
+        return row,l,c
+
+    def card(card_id, write=False):
+        row=db().execute("SELECT * FROM cards WHERE id=?",(card_id,)).fetchone()
+        if not row: abort(404)
+        d,l,c=deck(row["deck_id"],write)
+        return row,d,l,c
+
+    def value(name, limit, required=True):
+        v=request.form.get(name,"").strip()
+        if len(v)>limit or (required and not v): raise ValueError("Please enter valid "+name+".")
+        return v
+
+    def image(side, old=None):
+        upload=request.files.get(side+"_image")
+        if upload and upload.filename:
+            data=upload.stream.read(2*1024*1024+1)
+            if len(data)>2*1024*1024: raise ValueError("Each image must be at most 2 MB.")
+            try:
+                with Image.open(io.BytesIO(data)) as im:
+                    if im.format not in ("PNG","JPEG","WEBP") or im.width*im.height>16_000_000:
+                        raise ValueError("Use a PNG, JPEG or WebP image under 16 megapixels.")
+                    im=ImageOps.exif_transpose(im)
+                    im.thumbnail((1280,1280))
+                    out=io.BytesIO()
+                    im.convert("RGBA").save(out,format="PNG",optimize=True)
+                    if out.tell()>3*1024*1024: raise ValueError("Image is too large after processing.")
+                    return out.getvalue()
+            except (UnidentifiedImageError,OSError,Image.DecompressionBombError):
+                raise ValueError("Invalid or unsupported image.")
+        return None if request.form.get("remove_"+side)=="1" else old
+
+    @bp.get("/")
+    @require()
+    def index():
+        if g.user["role"]=="teacher":
+            rows=db().execute("SELECT * FROM courses WHERE ?=1 OR teacher_id=? ORDER BY level DESC,id",
+                (g.user["owner"],g.user["id"])).fetchall()
+        else:
+            rows=db().execute("SELECT c.* FROM courses c JOIN enrollments e ON e.course_id=c.id WHERE e.student_id=? AND c.published=1 ORDER BY c.level DESC,c.id",(g.user["id"],)).fetchall()
+        return page("index",courses=rows)
+
+    @bp.post("/courses")
+    @require("teacher")
+    def create_course():
+        try:
+            title=value("title",120)
+            level=value("level",2)
+            if level not in ("N5","N4","N3","N2"): raise ValueError("Invalid level.")
+            count=int(request.form.get("lesson_count","25"))
+            if not 1<=count<=100: raise ValueError("Choose 1–100 lessons.")
+        except ValueError as e:
+            flash(str(e)); return redirect(url_for("learning.index"))
+        con=db()
+        cid=con.execute("INSERT INTO courses(teacher_id,level,title) VALUES(?,?,?)",(g.user["id"],level,title)).lastrowid
+        con.executemany("INSERT INTO lessons(course_id,position,title) VALUES(?,?,?)",
+                        [(cid,n,"Lesson "+str(n)) for n in range(1,count+1)])
+        con.commit()
+        return redirect(url_for("learning.course_detail",cid=cid))
+
+    @bp.get("/courses/<int:cid>")
+    @require()
+    def course_detail(cid):
+        c=course(cid)
+        lessons=db().execute("SELECT * FROM lessons WHERE course_id=? ORDER BY position",(cid,)).fetchall()
+        students=[]
+        if g.user["role"]=="teacher":
+            students=db().execute("""SELECT u.id,u.name,u.username,EXISTS(SELECT 1 FROM enrollments
+                WHERE student_id=u.id AND course_id=?) AS enrolled FROM users u
+                WHERE u.role='student' AND (?=1 OR u.created_by=?) ORDER BY u.name""",
+                (cid,g.user["owner"],g.user["id"])).fetchall()
+        return page("course",course=c,lessons=lessons,students=students)
+
+    @bp.post("/courses/<int:cid>/edit")
+    @require("teacher")
+    def edit_course(cid):
+        course(cid,True)
+        try: title=value("title",120)
+        except ValueError as e:
+            flash(str(e)); return redirect(url_for("learning.course_detail",cid=cid))
+        db().execute("UPDATE courses SET title=?,published=? WHERE id=?",
+            (title,int(request.form.get("published")=="1"),cid))
+        db().commit()
+        return redirect(url_for("learning.course_detail",cid=cid))
+
+    @bp.post("/courses/<int:cid>/enroll")
+    @require("teacher")
+    def enroll(cid):
+        course(cid,True)
+        uid=request.form.get("student_id",type=int)
+        u=db().execute("SELECT * FROM users WHERE id=? AND role='student'",(uid,)).fetchone()
+        if not u or not (g.user["owner"] or u["created_by"]==g.user["id"]): abort(403)
+        if request.form.get("action")=="remove":
+            db().execute("DELETE FROM enrollments WHERE course_id=? AND student_id=?",(cid,uid))
+        else:
+            db().execute("INSERT OR IGNORE INTO enrollments VALUES(?,?)",(cid,uid))
+        db().commit()
+        return redirect(url_for("learning.course_detail",cid=cid))
+
+    @bp.post("/courses/<int:cid>/lessons")
+    @require("teacher")
+    def add_lesson(cid):
+        course(cid,True)
+        try: title=value("title",120)
+        except ValueError as e:
+            flash(str(e)); return redirect(url_for("learning.course_detail",cid=cid))
+        con=db(); con.execute("BEGIN IMMEDIATE")
+        n=con.execute("SELECT COALESCE(MAX(position),0)+1 FROM lessons WHERE course_id=?",(cid,)).fetchone()[0]
+        con.execute("INSERT INTO lessons(course_id,position,title) VALUES(?,?,?)",(cid,n,title)); con.commit()
+        return redirect(url_for("learning.course_detail",cid=cid))
+
+    @bp.get("/lessons/<int:lid>")
+    @require()
+    def lesson_detail(lid):
+        l,c=lesson(lid)
+        rows=db().execute("""SELECT d.*,(SELECT COUNT(*) FROM cards WHERE deck_id=d.id) AS card_count
+            FROM decks d WHERE lesson_id=? AND (?=1 OR published=1) ORDER BY id""",
+            (lid,int(g.user["role"]=="teacher"))).fetchall()
+        return page("lesson",lesson=l,course=c,decks=rows)
+
+    @bp.post("/lessons/<int:lid>/edit")
+    @require("teacher")
+    def edit_lesson(lid):
+        lesson(lid,True)
+        try: title=value("title",120)
+        except ValueError as e:
+            flash(str(e)); return redirect(url_for("learning.lesson_detail",lid=lid))
+        db().execute("UPDATE lessons SET title=? WHERE id=?",(title,lid)); db().commit()
+        return redirect(url_for("learning.lesson_detail",lid=lid))
+
+    @bp.post("/lessons/<int:lid>/decks")
+    @require("teacher")
+    def add_deck(lid):
+        lesson(lid,True)
+        try: title=value("title",120); category=value("category",60)
+        except ValueError as e:
+            flash(str(e)); return redirect(url_for("learning.lesson_detail",lid=lid))
+        did=db().execute("INSERT INTO decks(lesson_id,title,category) VALUES(?,?,?)",(lid,title,category)).lastrowid
+        db().commit()
+        return redirect(url_for("learning.deck_detail",did=did))
+
+    @bp.get("/decks/<int:did>")
+    @require()
+    def deck_detail(did):
+        d,l,c=deck(did)
+        rows=db().execute("""SELECT id,front,back,front_image IS NOT NULL AS has_front,
+                         back_image IS NOT NULL AS has_back FROM cards WHERE deck_id=? ORDER BY id""",(did,)).fetchall()
+        return page("deck",deck=d,lesson=l,course=c,cards=rows)
+
+    @bp.post("/decks/<int:did>/edit")
+    @require("teacher")
+    def edit_deck(did):
+        deck(did,True)
+        try: title=value("title",120); category=value("category",60)
+        except ValueError as e:
+            flash(str(e)); return redirect(url_for("learning.deck_detail",did=did))
+        published=int(request.form.get("published")=="1")
+        if published and not db().execute("SELECT 1 FROM cards WHERE deck_id=? LIMIT 1",(did,)).fetchone():
+            flash("Add at least one card before publishing.")
+        else:
+            db().execute("UPDATE decks SET title=?,category=?,published=? WHERE id=?",(title,category,published,did)); db().commit()
+        return redirect(url_for("learning.deck_detail",did=did))
+
+    def save_card(did, old=None):
+        try:
+            front=value("front",4000,False); back=value("back",4000,False)
+            fi=image("front",old["front_image"] if old else None)
+            bi=image("back",old["back_image"] if old else None)
+            if not (front or fi) or not (back or bi): raise ValueError("Each side requires text or an image.")
+        except ValueError as e:
+            flash(str(e))
+            return redirect(url_for("learning.edit_card",card_id=old["id"]) if old else url_for("learning.deck_detail",did=did))
+        if old:
+            db().execute("UPDATE cards SET front=?,back=?,front_image=?,back_image=? WHERE id=?",(front,back,fi,bi,old["id"]))
+        else:
+            db().execute("INSERT INTO cards(deck_id,front,back,front_image,back_image) VALUES(?,?,?,?,?)",(did,front,back,fi,bi))
+        db().commit()
+        return redirect(url_for("learning.deck_detail",did=did))
+
+    @bp.post("/decks/<int:did>/cards")
+    @require("teacher")
+    def add_card(did):
+        deck(did,True)
+        return save_card(did)
+
+    @bp.route("/cards/<int:card_id>/edit",methods=["GET","POST"])
+    @require("teacher")
+    def edit_card(card_id):
+        old,d,l,c=card(card_id,True)
+        if request.method=="POST": return save_card(d["id"],old)
+        return page("edit_card",card=old,deck=d)
+
+    @bp.post("/cards/<int:card_id>/delete")
+    @require("teacher")
+    def delete_card(card_id):
+        old,d,l,c=card(card_id,True)
+        con=db(); con.execute("BEGIN IMMEDIATE")
+        con.execute("DELETE FROM cards WHERE id=?",(card_id,))
+        if not con.execute("SELECT 1 FROM cards WHERE deck_id=? LIMIT 1",(d["id"],)).fetchone():
+            con.execute("UPDATE decks SET published=0 WHERE id=?",(d["id"],))
+        con.commit()
+        return redirect(url_for("learning.deck_detail",did=d["id"]))
+
+    @bp.get("/cards/<int:card_id>/image/<side>")
+    @require()
+    def card_image(card_id,side):
+        if side not in ("front","back"): abort(404)
+        old,d,l,c=card(card_id)
+        data=old[side+"_image"]
+        if not data: abort(404)
+        return send_file(io.BytesIO(data),mimetype="image/png",max_age=0)
+
+    app.register_blueprint(bp)

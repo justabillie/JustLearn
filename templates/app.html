@@ -34,6 +34,7 @@
 {% if code %}
 <section class="panel invite" aria-live="polite"><h2>Code for {{ target_name }}</h2><p>Copy now and share privately. Valid for 24 hours; only usable once.</p><output id="activation-code">{{ code }}</output><button type="button" id="copy-code">Copy code</button><small id="copy-status" role="status"></small></section>
 {% endif %}
+<a class="panel tile-link" href="{{ url_for('learning.index') }}"><span class="level-icon">学</span><span><strong>Courses &amp; flashcards</strong><small>Manage learning content</small></span><span class="arrow">›</span></a>
 <section class="panel"><h2>Add a person</h2><form method="post" action="{{ url_for('create_person') }}" class="stack">{{ csrf() }}<label>Display name<input name="name" required maxlength="80" placeholder="Test Student"></label><label>Role<select name="role"><option value="student">Student</option>{% if g.user.owner %}<option value="teacher">Teacher</option>{% endif %}</select></label><button class="primary">Create &amp; generate code</button></form></section>
 <section><h2>People <small>{{ users|length }}</small></h2>
 {% for u in users %}
@@ -44,9 +45,11 @@
 </section>
 {% elif page=='student' %}
 <div class="eyebrow">STUDENT WORKSPACE</div><h1>こんにちは、{{ g.user.name }}。</h1><p>Welcome to JustLearn.</p>
-<section class="panel"><h2>Needs your attention</h2><p>No tests or assignments available yet.</p><small>Course and assessment modules are not implemented in this phase.</small></section>
+<section class="panel"><h2>Needs your attention</h2><p>No tests or assignments available yet.</p><small>Assessments are not implemented in this phase.</small></section>
 <section class="panel"><h2>Reminders</h2><p>No reminders yet.</p></section>
-<section class="panel"><h2>Japanese · N5</h2><p>Your account is active. Learning content is coming in the next development phase.</p></section>
+<section class="panel"><h2>Your courses</h2><p>Browse your assigned lessons and flashcards.</p><a class="button-link" href="{{ url_for('learning.index') }}">Learn ›</a></section>
+{% elif page=='learning' %}
+{% include 'learning.html' %}
 {% elif page=='account' %}
 <h1>Account &amp; security</h1><p>{{ g.user.name }} · {{ g.user.username }}</p>
 <section class="panel"><h2>Change password</h2>
@@ -56,6 +59,6 @@
 </section>
 {% endif %}
 </main>
-{% if g.user %}<nav class="dock" aria-label="Main navigation"><a href="{{ url_for('home') }}" {% if page in ['student','teacher'] %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 3 21 11V21H15V15H9V21H3Z"/></svg>Home</a><a href="{{ url_for('account') }}" {% if page=='account' %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21V19a8 8 0 0 1 16 0v2"/></svg>Account</a><form method="post" action="{{ url_for('logout') }}">{{ csrf() }}<button class="nav-button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3H4V21H10M9 12H21M17 8 21 12 17 16"/></svg>Sign out</button></form></nav>{% endif %}
+{% if g.user %}<nav class="dock" aria-label="Main navigation"><a href="{{ url_for('home') }}" {% if page in ['student','teacher'] %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 3 21 11V21H15V15H9V21H3Z"/></svg>Home</a><a href="{{ url_for('learning.index') }}" {% if page=='learning' %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5Q8 3 12 7Q16 3 21 5V20Q16 18 12 22Q8 18 3 20Z M12 7V22"/></svg>{{ 'Courses' if g.user.role=='teacher' else 'Learn' }}</a><a href="{{ url_for('account') }}" {% if page=='account' %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21V19a8 8 0 0 1 16 0v2"/></svg>Account</a><form method="post" action="{{ url_for('logout') }}">{{ csrf() }}<button class="nav-button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3H4V21H10M9 12H21M17 8 21 12 17 16"/></svg>Sign out</button></form></nav>{% endif %}
 <div id="loading" class="loading" hidden role="status" aria-label="Loading"><div class="orbit"><canvas id="back-trail" width="280" height="230"></canvas><img src="{{ url_for('static',filename='logo.svg') }}" alt=""><canvas id="front-trail" width="280" height="230"></canvas></div><strong>JustLearn</strong></div>
 </body></html>
