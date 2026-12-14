@@ -13,6 +13,7 @@ from practice import SCHEMA as PRACTICE_SCHEMA
 from assessment import SCHEMA as ASSESSMENT_SCHEMA
 from rewards import SCHEMA as REWARD_SCHEMA, seed as seed_rewards, appearance_for, saved_avatar, avatar_expiry, badges_for, spent_xp, needs_starter, ensure_starter
 from notices import build_notices
+from curriculum import SCHEMA as CURRICULUM_SCHEMA, load_payload, import_curriculum
 
 import click
 from flask import (Flask, abort, flash, g, redirect, render_template,
@@ -99,7 +100,7 @@ def create_app(config=None):
             g.db.close()
 
     def init_db():
-        db().executescript(SCHEMA + LEARNING_SCHEMA + PRACTICE_SCHEMA + ASSESSMENT_SCHEMA + REWARD_SCHEMA)
+        db().executescript(SCHEMA + LEARNING_SCHEMA + PRACTICE_SCHEMA + ASSESSMENT_SCHEMA + REWARD_SCHEMA + CURRICULUM_SCHEMA)
         seed_rewards(db())
         db().commit()
 
@@ -579,6 +580,29 @@ def create_app(config=None):
     def init_command():
         init_db()
         click.echo("Database initialized.")
+
+    @app.cli.command("import-n5")
+    @click.option("--file","source_file",type=click.Path(exists=True,dir_okay=False),required=True)
+    @click.option("--course-id",type=int,default=None)
+    def import_n5(source_file,course_id):
+        try: data=load_payload(source_file)
+        except (ValueError,OSError,TypeError,KeyError) as e: raise click.ClickException(str(e))
+        init_db()
+        con=db()
+        candidates=con.execute("SELECT id,title FROM courses WHERE level='N5' ORDER BY id").fetchall()
+        if course_id is None:
+            if len(candidates)>1:
+                raise click.ClickException("Multiple N5 courses. Use --course-id: "+", ".join(f"{r['id']} ({r['title']})" for r in candidates))
+            if not candidates:
+                raise click.ClickException("No N5 course yet. Create one from the teacher dashboard first.")
+            course_id=candidates[0]["id"]
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            counts=import_curriculum(con,course_id,data)
+            con.commit()
+        except (ValueError,sqlite3.IntegrityError) as e:
+            con.rollback();raise click.ClickException(str(e))
+        click.echo(f"N5 import complete: course {course_id}; {counts['created_decks']} new decks, {counts['created_cards']} new cards, {counts['existing_decks']} existing decks preserved.")
 
     @app.cli.command("create-owner")
     @click.option("--name",prompt=True,default="Teacher")

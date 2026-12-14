@@ -1,5 +1,6 @@
 """Phase 2: scoped course and generic flashcard authoring."""
 import io
+from curriculum import is_unlocked
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, send_file, url_for
 from PIL import Image, ImageOps, UnidentifiedImageError
 
@@ -62,7 +63,7 @@ def register_learning(app, db, require):
         row=db().execute("SELECT * FROM decks WHERE id=?",(did,)).fetchone()
         if not row: abort(404)
         l,c=lesson(row["lesson_id"],write)
-        if g.user["role"]=="student" and not row["published"]: abort(403)
+        if g.user["role"]=="student" and (not row["published"] or not is_unlocked(db(),did,g.user["id"])): abort(403)
         return row,l,c
 
     def card(card_id, write=False):
@@ -246,11 +247,14 @@ def register_learning(app, db, require):
     def lesson_detail(lid):
         l,c=lesson(lid)
         rows=db().execute("""SELECT d.*,(SELECT COUNT(*) FROM cards WHERE deck_id=d.id) AS card_count
-            FROM decks d WHERE lesson_id=? AND (?=1 OR published=1) ORDER BY id""",
+            FROM decks d LEFT JOIN deck_sequence s ON s.deck_id=d.id WHERE d.lesson_id=? AND (?=1 OR d.published=1) ORDER BY COALESCE(s.position,2147483647),d.id""",
             (lid,int(g.user["role"]=="teacher"))).fetchall()
         rule=db().execute("SELECT * FROM category_rules WHERE lesson_id=?",(lid,)).fetchone()
         kind=rule["kind"] if rule else "flashcards"
-        return page("lesson",lesson=l,course=c,decks=rows,category_kind=kind,revision=rule["revision"] if rule else 1)
+        teacher=g.user["role"]=="teacher"
+        sequence={r["deck_id"]:r["position"] for r in db().execute("SELECT deck_id,position FROM deck_sequence WHERE lesson_id=?",(lid,))}
+        decks=[dict(r,sequence=sequence.get(r["id"]),locked=not teacher and not is_unlocked(db(),r["id"],g.user["id"]),complete=not teacher and bool(db().execute("SELECT 1 FROM studied_decks WHERE student_id=? AND deck_id=?",(g.user["id"],r["id"])).fetchone())) for r in rows]
+        return page("lesson",lesson=l,course=c,decks=decks,category_kind=kind,revision=rule["revision"] if rule else 1)
 
     @bp.post("/lessons/<int:lid>/edit")
     @require("teacher")

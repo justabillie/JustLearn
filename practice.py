@@ -1,5 +1,6 @@
 """Durable practice, daily review, progress, and provisional XP rewards."""
 import random
+from curriculum import unlocked_sql, next_deck
 import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -61,12 +62,12 @@ def register_practice(bp,db,require,deck):
     def settings(level):
         return db().execute("SELECT * FROM level_preferences WHERE student_id=? AND level=?",(uid(),level)).fetchone() or {"target":30,"reminder":1,"reminder_time":"08:00"}
     def visible_cards(level, studied=False, did=None):
-        return db().execute("""SELECT ca.id,ca.deck_id,cp.known,cp.reviewed_at
+        return db().execute(f"""SELECT ca.id,ca.deck_id,cp.known,cp.reviewed_at
             FROM cards ca JOIN decks d ON d.id=ca.deck_id JOIN lessons l ON l.id=d.lesson_id
             JOIN courses c ON c.id=l.course_id JOIN enrollments e ON e.course_id=c.id
             LEFT JOIN card_progress cp ON cp.card_id=ca.id AND cp.student_id=e.student_id
             WHERE e.student_id=? AND c.level=? AND c.published=1 AND d.published=1
-            AND (? IS NULL OR d.id=?) AND (?=0 OR (COALESCE((SELECT revision FROM category_rules WHERE lesson_id=l.id),1)=1 AND EXISTS(SELECT 1 FROM studied_decks sd WHERE sd.student_id=e.student_id AND sd.deck_id=d.id)))""",
+            AND {unlocked_sql("d.id","e.student_id")} AND (? IS NULL OR d.id=?) AND (?=0 OR (COALESCE((SELECT revision FROM category_rules WHERE lesson_id=l.id),1)=1 AND EXISTS(SELECT 1 FROM studied_decks sd WHERE sd.student_id=e.student_id AND sd.deck_id=d.id)))""",
             (uid(),level,did,did,int(studied))).fetchall()
     def owned_session(sid):
         s=db().execute("SELECT * FROM practice_sessions WHERE id=? AND student_id=?",(sid,uid())).fetchone()
@@ -75,12 +76,12 @@ def register_practice(bp,db,require,deck):
         if s["deck_id"]: deck(s["deck_id"])
         return s
     def active_items(s):
-        return db().execute("""SELECT pi.*,ca.front,ca.back,ca.front_image IS NOT NULL AS has_front,
+        return db().execute(f"""SELECT pi.*,ca.front,ca.back,ca.front_image IS NOT NULL AS has_front,
              ca.back_image IS NOT NULL AS has_back,d.title AS deck_title
              FROM practice_items pi JOIN cards ca ON ca.id=pi.card_id AND ca.deck_id=pi.deck_id
              JOIN decks d ON d.id=ca.deck_id JOIN lessons l ON l.id=d.lesson_id JOIN courses c ON c.id=l.course_id
              JOIN enrollments e ON e.course_id=c.id AND e.student_id=?
-             WHERE pi.session_id=? AND pi.answer IS NULL AND c.published=1 AND d.published=1 AND (NOT EXISTS(SELECT 1 FROM practice_sessions s WHERE s.id=pi.session_id AND s.kind='revision') OR COALESCE((SELECT revision FROM category_rules WHERE lesson_id=l.id),1)=1)
+             WHERE pi.session_id=? AND pi.answer IS NULL AND c.published=1 AND d.published=1 AND {unlocked_sql("d.id","e.student_id")} AND (NOT EXISTS(SELECT 1 FROM practice_sessions s WHERE s.id=pi.session_id AND s.kind='revision') OR COALESCE((SELECT revision FROM category_rules WHERE lesson_id=l.id),1)=1)
              ORDER BY pi.position,pi.id""",(uid(),s["id"])).fetchall()
     def award(level,source,source_id,amount):
         db().execute("INSERT OR IGNORE INTO learning_xp(student_id,level,source,source_id,amount,earned_at) VALUES(?,?,?,?,?,?)",(uid(),level,source,str(source_id),amount,now()))
@@ -184,7 +185,7 @@ def register_practice(bp,db,require,deck):
         s=owned_session(sid);items=active_items(s) if not s["completed_at"] else []
         stats=con.execute("SELECT COUNT(*) total,COALESCE(SUM(answer IN (0,1)),0) done,COALESCE(SUM(answer=1),0) known FROM practice_items WHERE session_id=?",(sid,)).fetchone()
         con.commit()
-        return page("session",practice=s,item=items[0] if items else None,stats=stats)
+        return page("session",practice=s,item=items[0] if items else None,stats=stats,next_unit=next_deck(con,s["deck_id"],uid()) if s["completed_at"] and s["deck_id"] else None)
 
     @bp.post("/practice/<int:sid>/answer")
     @require("student")

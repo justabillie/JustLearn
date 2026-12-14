@@ -76,6 +76,10 @@ def local_date(t):
 
 def register_assessment(bp,db,require,course,value,image):
     def uid(): return g.user["id"]
+    def assessment_parent(kind,item_id,cid):
+        table,key=("exam_categories","exam_id") if kind=="exam" else ("assignment_categories","assignment_id")
+        row=db().execute("SELECT lesson_id FROM "+table+" WHERE "+key+"=?",(item_id,)).fetchone()
+        return url_for("learning.assessments",cid=cid,lid=row[0]) if row else url_for("learning.assessments",cid=cid)
     def page(view,**kw): return render_template("app.html",page="assessment",view=view,fmt=timestamp,local_date=local_date,now=now(),**kw)
     def exam(eid,write=False):
         e=db().execute("SELECT e.*,COALESCE(p.draw_count,0) draw_count,COALESCE(p.manual,0) manual,COALESCE(p.practice,1) practice FROM exams e LEFT JOIN exam_policy p ON p.exam_id=e.id WHERE e.id=?",(eid,)).fetchone()
@@ -166,7 +170,7 @@ def register_assessment(bp,db,require,course,value,image):
                 exams=[e for e in exams if category["kind"]=="tests" and db().execute("SELECT 1 FROM exam_categories WHERE exam_id=? AND lesson_id=?",(e["id"],lid)).fetchone()]
                 tasks=[t for t in tasks if category["kind"]=="assignments" and db().execute("SELECT 1 FROM assignment_categories WHERE assignment_id=? AND lesson_id=?",(t["id"],lid)).fetchone()]
             groups.append((c,exams,tasks))
-        return page("index",groups=groups,teacher=teacher,category=category)
+        return page("index",groups=groups,teacher=teacher,category=category,parent_course_id=cid,parent_lesson_id=lid)
 
     def exam_fields():
         title=value("title",120);opens=parse_date("opens",True);closes=parse_date("closes")
@@ -193,12 +197,12 @@ def register_assessment(bp,db,require,course,value,image):
         if g.user["role"]=="teacher":
             questions=db().execute("SELECT id,prompt,options,correct,image IS NOT NULL AS has_image FROM questions WHERE exam_id=? ORDER BY id",(eid,)).fetchall()
             rows=db().execute("SELECT a.*,u.name FROM attempts a JOIN users u ON u.id=a.student_id WHERE a.exam_id=? ORDER BY a.started DESC",(eid,)).fetchall()
-            return page("exam_teacher",exam=e,course=c,questions=questions,rows=rows,decode=json.loads)
+            return page("exam_teacher",exam=e,course=c,questions=questions,rows=rows,decode=json.loads,assessment_parent=assessment_parent("exam",e["id"],c["id"]))
         expire_student()
         rows=db().execute("SELECT * FROM attempts WHERE exam_id=? AND student_id=? ORDER BY number DESC",(eid,uid())).fetchall()
         active=next((r for r in rows if not r["submitted"]),None)
         allowed=e["opens"]<=now() and (e["closes"] is None or now()<e["closes"]) and len(rows)<e["max_attempts"] and not any(r["submitted"] and r["passed"] is None for r in rows) and (e["practice"] or not any(r["passed"]==1 for r in rows))
-        return page("exam_student",exam=e,course=c,rows=rows,active=active,allowed=allowed)
+        return page("exam_student",exam=e,course=c,rows=rows,active=active,allowed=allowed,assessment_parent=assessment_parent("exam",e["id"],c["id"]))
 
     @bp.post("/exams/<int:eid>/edit")
     @require("teacher")
@@ -357,7 +361,7 @@ def register_assessment(bp,db,require,course,value,image):
             rows=db().execute("SELECT s.*,u.name FROM submissions s JOIN users u ON u.id=s.student_id WHERE assignment_id=? ORDER BY submitted DESC",(aid,)).fetchall()
         else:
             rows=db().execute("SELECT * FROM submissions WHERE assignment_id=? AND student_id=? ORDER BY submitted DESC",(aid,uid())).fetchall()
-        return page("assignment",assignment=a,course=c,rows=rows,teacher=g.user["role"]=="teacher")
+        return page("assignment",assignment=a,course=c,rows=rows,teacher=g.user["role"]=="teacher",assessment_parent=assessment_parent("assignment",a["id"],c["id"]))
 
     @bp.post("/assignments/<int:aid>/publish")
     @require("teacher")

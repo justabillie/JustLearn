@@ -18,7 +18,7 @@
 </div><span class="swipe-stamp stamp-no">NOT YET</span><span class="swipe-stamp stamp-yes">MEMORIZED</span></div></div><p class="card-hint">Tap to flip · Swipe left or right</p>
 <form id="rate-form" method="post" action="{{ url_for('learning.answer',sid=practice.id) }}">{{ csrf() }}<input type="hidden" name="item_id" value="{{ item.id }}"><div class="rating"><button class="rate-no" id="not-known" name="known" value="0">← Not memorized</button><button class="rate-yes" id="known" name="known" value="1">Memorized →</button></div></form>
 <form method="post" action="{{ url_for('learning.shuffle',sid=practice.id) }}">{{ csrf() }}<button>Shuffle remaining cards</button></form>
-{% else %}<section class="panel"><h2>Well done!</h2><p>Your answers have been saved. Cards removed or unpublished during practice are skipped.</p><a href="{{ url_for('learning.index') }}" class="button-link">Continue learning</a></section>{% endif %}
+{% else %}<section class="panel"><h2>Well done!</h2><p>Your answers have been saved. Cards removed or unpublished during practice are skipped.</p>{% if next_unit %}<a href="{{ url_for('learning.deck_detail',did=next_unit.id) }}" class="primary button-link">Next unlocked unit → {{ next_unit.title }}</a>{% endif %}<a href="{{ url_for('learning.deck_detail',did=practice.deck_id) if practice.deck_id else url_for('learning.review') }}" class="button-link">Return to {{ 'set' if practice.deck_id else 'revision' }}</a></section>{% endif %}
 {% elif view=='leaderboard' %}
 <div class="eyebrow">YOUR PROGRESS</div><h1>Leaderboard</h1><p>{{ total }} lifetime XP across levels</p>
 <div class="actions">{% for l in levels %}<a class="button-link" href="{{ url_for('learning.leaderboard',level=l) }}">{{ l }}</a>{% endfor %}</div>
