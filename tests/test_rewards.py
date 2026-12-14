@@ -45,3 +45,14 @@ class RewardTests(unittest.TestCase):
         response=self.student.get("/login").get_data(as_text=True)
         self.assertIn('data-theme="light"',response)
         self.assertLess(response.index("theme.js"),response.index("style.css"))
+
+    def test_extended_free_appearance(self):
+        self.activate(self.student,self.invite())
+        values=dict(gender="neutral",skin="tan",hair="bob",hair_color="brown",height=103,body=96,eye_color="amber",eye_shape="almond",face="oval",basic_outfit="mint")
+        self.assertEqual(self.post(self.student,"/learn/avatar/customize",**values).status_code,302)
+        self.assertEqual(self.post(self.student,"/learn/avatar/customize",**{**values,"eye_color":"invalid"}).status_code,400)
+        with sqlite3.connect(self.path) as c:
+            self.assertEqual(c.execute("SELECT eye_color,eye_shape,face,basic_outfit FROM avatar_details").fetchone(),("amber","almond","oval","mint"))
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM xp_spending").fetchone()[0],0)
+        self.assertIn(b"almond",self.student.get("/learn/shop").data)
+        self.assertIn(b"mint",self.owner.get("/people/2").data)

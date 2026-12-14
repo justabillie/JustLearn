@@ -442,7 +442,7 @@ def create_app(config=None):
         # Explicit, dependency-ordered cleanup; shared teaching content is untouched.
         for table in ("practice_sessions","card_progress","studied_decks","level_preferences",
                       "attempts","submissions","learning_xp","xp_spending","avatar_equipped",
-                      "reward_inventory","avatar_access","avatar_appearance","notice_reads","enrollments","pet_progress","pet_food","pet_display"):
+                      "reward_inventory","avatar_access","avatar_appearance","notice_reads","enrollments","pet_progress","pet_food","pet_display","avatar_details"):
             con.execute("DELETE FROM "+table+" WHERE student_id=?",(uid,))
         for table in ("invitations","password_requests","archived_students"):
             con.execute("DELETE FROM "+table+" WHERE user_id=?",(uid,))

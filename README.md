@@ -67,3 +67,5 @@ Run init-db after updating. Chibi root links to Inventory, Pets, Appearance and 
 
 ## Multiple companions
 Run init-db once after pulling. All previously owned pets migrate to the new display table without charges or affection loss. Students can own one of each species, with no separate active limit; each has independent affection, visibility and gear. A purchased gear item can be transferred between pets (one wearer at a time). Feeding explicitly targets a pet. Visible companions use a shared approach/turn/hop play cycle in profile and shop scenes. Existing artwork remains a placeholder; interaction animation is procedural. Resting pets remain owned and can be shown again.
+
+Extended free appearance, additional companions, food, gear and effects are available after init-db. See docs/release-gate.md for the explicit production and visual acceptance blockers.

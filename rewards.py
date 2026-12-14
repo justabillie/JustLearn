@@ -10,6 +10,10 @@ CREATE TABLE IF NOT EXISTS avatar_appearance (
  height INTEGER NOT NULL CHECK(height BETWEEN 80 AND 120),
  body INTEGER NOT NULL CHECK(body BETWEEN 80 AND 120)
 );
+CREATE TABLE IF NOT EXISTS avatar_details (
+ student_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+ eye_color TEXT NOT NULL, eye_shape TEXT NOT NULL, face TEXT NOT NULL, basic_outfit TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS reward_catalog (
  id TEXT PRIMARY KEY, name TEXT NOT NULL, category TEXT NOT NULL,
  price INTEGER NOT NULL CHECK(price>=0), description TEXT NOT NULL,
@@ -64,13 +68,19 @@ CREATE TABLE IF NOT EXISTS notice_reads (
 SKINS={"porcelain":"#f9dfce","fair":"#f1c6a8","peach":"#e8ad89","tan":"#c58e65","brown":"#986345","deep":"#67432f"}
 HAIR_COLORS={"black":"#292d39","navy":"#354864","brown":"#694637","chestnut":"#925c43","blonde":"#d5ae6c","silver":"#aab8c8","pink":"#bf819f","blue":"#4877ac"}
 HAIR_STYLES={"side":"Side swept","bob":"Bob","long":"Long","bun":"Bun","ponytail":"Ponytail","spiky":"Spiky","buzz":"Buzz cut","curly":"Curly","bald":"Bald"}
+EYE_COLORS={"brown":"#76503b","blue":"#587ba3","green":"#60886b","gray":"#7d8193","violet":"#866baf","amber":"#b88b45"}
+EYE_SHAPES={"round":"Round","almond":"Almond","soft":"Soft"}
+FACES={"round":"Round","oval":"Oval","heart":"Heart"}
+BASIC_OUTFITS={"hoodie":"Sky hoodie","cream":"Cream knit","mint":"Mint casual","lilac":"Lilac casual"}
+DETAIL_DEFAULTS=dict(eye_color="blue",eye_shape="round",face="round",basic_outfit="hoodie")
 DEFAULT_APPEARANCE=dict(gender="neutral",skin="fair",hair="side",hair_color="navy",height=100,body=100)
 def appearance_for(con,student_id):
     row=con.execute("SELECT gender,skin,hair,hair_color,height,body FROM avatar_appearance WHERE student_id=?",(student_id,)).fetchone()
-    return dict(row) if row else dict(DEFAULT_APPEARANCE)
+    details=con.execute("SELECT eye_color,eye_shape,face,basic_outfit FROM avatar_details WHERE student_id=?",(student_id,)).fetchone()
+    return {**(dict(row) if row else DEFAULT_APPEARANCE),**(dict(details) if details else DETAIL_DEFAULTS)}
 
 PET_LEVELS=(0,15,40,80,140)
-FOOD_POINTS={"pet_biscuit":5,"star_fruit":12}
+FOOD_POINTS={"pet_biscuit":5,"star_fruit":12,"fish_snack":8,"berry_treat":10}
 def pet_level(points):
     return sum(points>=n for n in PET_LEVELS)
 def saved_avatar(con,student_id):
@@ -122,6 +132,16 @@ CATALOG=[
 ("star_fruit","Star fruit","Food",55,"Twelve affection points"),
 ("pet_ribbon","Pet ribbon","PetGear",100,"A soft pink bow"),
 ("pet_halo","Pet halo","PetGear",200,"A golden floating ring"),
+("pet_corgi","Toast corgi","Pet",450,"A cheerful little dog"),
+("pet_fox","Snow fox","Pet",650,"A curious silver fox"),
+("fish_snack","Fish snack","Food",35,"Eight affection points"),
+("berry_treat","Berry treat","Food",45,"Ten affection points"),
+("pet_scarf","Tiny explorer scarf","PetGear",160,"A soft teal scarf"),
+("pet_wings","Cloud wings","PetGear",280,"Little cloud wings"),
+("confetti","Celebration aura","Effect",280,"Floating celebratory stars"),
+("fireflies","Firefly aura","Effect",380,"Gentle floating lights"),
+("jump","Happy jump","Animation",220,"A joyful little bounce"),
+("cuddle","Companion cuddle","Animation",480,"A friendly pose with companions"),
 ("rotate7","3D view · 7 days","Access",350,"You and classmates can rotate your avatar for seven days."),
 ]
 def now():return int(time.time())
@@ -172,11 +192,16 @@ def register_rewards(bp,db,require):
                 abort(400)
             con.execute("""INSERT INTO avatar_appearance(student_id,gender,skin,hair,hair_color,height,body)
                 VALUES(?,?,?,?,?,?,?) ON CONFLICT(student_id) DO UPDATE SET gender=excluded.gender,skin=excluded.skin,hair=excluded.hair,hair_color=excluded.hair_color,height=excluded.height,body=excluded.body""",(uid(),gender,skin,hair,color,height,body))
+            previous=appearance_for(con,uid())
+            details={key:request.form.get(key,previous[key]) for key in DETAIL_DEFAULTS}
+            if any(details[key] not in allowed for key,allowed in (("eye_color",EYE_COLORS),("eye_shape",EYE_SHAPES),("face",FACES),("basic_outfit",BASIC_OUTFITS))): abort(400)
+            con.execute("""INSERT INTO avatar_details VALUES(?,?,?,?,?) ON CONFLICT(student_id) DO UPDATE SET
+              eye_color=excluded.eye_color,eye_shape=excluded.eye_shape,face=excluded.face,basic_outfit=excluded.basic_outfit""",
+              (uid(),details["eye_color"],details["eye_shape"],details["face"],details["basic_outfit"]))
             con.commit()
-            flash("Appearance saved. No XP spent.")
             return redirect(url_for("learning.customize_avatar"))
         eq,expiry=avatar(uid())
-        return page("customize",equipped=eq,appearance=eq["appearance"],skins=SKINS,hair_colors=HAIR_COLORS,hair_styles=HAIR_STYLES,expiry=expiry,now=now())
+        return page("customize",equipped=eq,appearance=eq["appearance"],skins=SKINS,hair_colors=HAIR_COLORS,hair_styles=HAIR_STYLES,eye_colors=EYE_COLORS,eye_shapes=EYE_SHAPES,faces=FACES,basic_outfits=BASIC_OUTFITS,expiry=expiry,now=now())
 
     @bp.get("/inventory")
     @require("student")
@@ -196,13 +221,14 @@ def register_rewards(bp,db,require):
           WHERE f.student_id=? AND f.quantity>0 ORDER BY r.name""",(uid(),)).fetchall()
         gear=con.execute("""SELECT r.* FROM reward_inventory i JOIN reward_catalog r ON r.id=i.item_id
           WHERE i.student_id=? AND r.category='PetGear' ORDER BY r.name""",(uid(),)).fetchall()
-        fed=request.args.get("fed","")
+        fed=request.args.get("fed","");fed_food=request.args.get("food","pet_biscuit")
+        if fed_food not in FOOD_POINTS: fed_food="pet_biscuit"
         target=next((p for p in companions if p["id"]==fed),None)
         # A resting pet may be fed without changing its saved public visibility.
         if target and not target["shown"]:
             eq["pets"].append(dict(id=target["id"],level=target["level"],gear=target["gear_id"]))
         return page("pets",equipped=eq,expiry=expiry,now=now(),companions=companions,food=food,gear=gear,
-                    fed=fed if any(p["id"]==fed for p in companions) else "")
+                    fed=fed if any(p["id"]==fed for p in companions) else "",fed_food=fed_food)
 
     @bp.post("/pets/<pet_id>/gear")
     @require("student")
@@ -234,7 +260,7 @@ def register_rewards(bp,db,require):
         con.execute("""INSERT INTO pet_progress VALUES(?,?,?) ON CONFLICT(student_id,item_id)
              DO UPDATE SET affection=affection+excluded.affection""",(uid(),pet_id,FOOD_POINTS[item_id]))
         con.commit()
-        return redirect(url_for("learning.pets",fed=pet_id))
+        return redirect(url_for("learning.pets",fed=pet_id,food=item_id))
 
     @bp.get("/shop")
     @require("student")
