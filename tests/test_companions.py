@@ -53,3 +53,21 @@ class CompanionTests(unittest.TestCase):
         with sqlite3.connect(self.path) as c:
             self.assertEqual(c.execute("SELECT SUM(shown) FROM pet_display").fetchone()[0],2)
             self.assertEqual(c.execute("SELECT SUM(affection) FROM pet_progress").fetchone()[0],17)
+
+    def test_migration_keeps_ownership_and_visibility(self):
+        from rewards import seed
+        self.activate(self.student,self.invite())
+        with sqlite3.connect(self.path) as c:
+            for pet in ("pet_kitten","pet_dragon"):
+                c.execute("INSERT INTO reward_inventory VALUES(2,?,0)",(pet,))
+                c.execute("INSERT INTO pet_progress VALUES(2,?,20)",(pet,))
+            c.execute("INSERT INTO reward_inventory VALUES(2,'pet_ribbon',0)")
+            c.execute("INSERT INTO avatar_equipped VALUES(2,'Pet','pet_kitten')")
+            c.execute("INSERT INTO avatar_equipped VALUES(2,'PetGear','pet_ribbon')")
+            seed(c)
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM pet_display WHERE shown=1").fetchone()[0],2)
+            self.assertEqual(c.execute("SELECT gear_id FROM pet_display WHERE item_id='pet_kitten'").fetchone()[0],"pet_ribbon")
+            c.execute("UPDATE pet_display SET shown=0 WHERE item_id='pet_dragon'")
+            seed(c)
+            self.assertEqual(c.execute("SELECT shown FROM pet_display WHERE item_id='pet_dragon'").fetchone()[0],0)
+            self.assertEqual(c.execute("SELECT SUM(affection) FROM pet_progress").fetchone()[0],40)

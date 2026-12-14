@@ -197,6 +197,10 @@ def register_rewards(bp,db,require):
         gear=con.execute("""SELECT r.* FROM reward_inventory i JOIN reward_catalog r ON r.id=i.item_id
           WHERE i.student_id=? AND r.category='PetGear' ORDER BY r.name""",(uid(),)).fetchall()
         fed=request.args.get("fed","")
+        target=next((p for p in companions if p["id"]==fed),None)
+        # A resting pet may be fed without changing its saved public visibility.
+        if target and not target["shown"]:
+            eq["pets"].append(dict(id=target["id"],level=target["level"],gear=target["gear_id"]))
         return page("pets",equipped=eq,expiry=expiry,now=now(),companions=companions,food=food,gear=gear,
                     fed=fed if any(p["id"]==fed for p in companions) else "")
 

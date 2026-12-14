@@ -106,7 +106,7 @@ function companion(id,gear,level,t,feed=false){
  ball("#a76d78",0,.58,.423,.045,feed?.065:.026,.021);
  if(gear==="pet_ribbon"){for(const s of [-1,1])ball("#d787ad",s*.12,.32,.33,.15,.085,.055,s*.35);ball("#f1b6ce",0,.32,.39,.07,.07,.035)}
  if(gear==="pet_halo")group(chain(T(0,bunny?1.6:1.24,0),RX(1.57)),()=>ring("#ebc16e",0,0,0,.34,.34,.27));
- if(feed){for(let i=0;i<3;i++)spark("#f4c378",.42*Math.cos(t*2+i*2),1.18+.12*Math.sin(t*4+i),.2,.065,.065,.06)}
+ if(feed){const bite=Math.max(0,1-(t%3.8)/2.4);if(bite>.02)group(chain(T(0,.53,.60),S(.26*bite,.26*bite,.26*bite)),()=>foodModel("pet_biscuit"));for(let i=0;i<3;i++)spark("#f4c378",.42*Math.cos(t*2+i*2),1.18+.12*Math.sin(t*4+i),.2,.065,.065,.06)}
  });
 }
 function foodModel(id){if(id==="star_fruit"){spark("#edc36b",0,0,0,.48,.50,.6);ball("#92aa6e",0,.43,0,.10,.16,.12,.4)}else{box("#c58d60",0,0,0,.42,.25,.12);for(let s of [-1,1])for(let y of [-.16,.16])ball("#d9a779",s*.40,y,0,.19,.18,.12);for(let x of [-.18,0,.18])ball("#9b6346",x,0,.12,.035,.035,.018)}}
