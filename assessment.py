@@ -1,0 +1,359 @@
+"""Teacher-authored assessments and assignments, server-side scoring."""
+import io
+import json
+import random
+import time
+from datetime import datetime
+from flask import abort, flash, g, redirect, render_template, request, send_file, url_for
+from practice import ZONE, timestamp
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS exams (
+ id INTEGER PRIMARY KEY, course_id INTEGER NOT NULL REFERENCES courses(id),
+ title TEXT NOT NULL, opens INTEGER NOT NULL, closes INTEGER,
+ minutes INTEGER NOT NULL CHECK(minutes BETWEEN 1 AND 180),
+ max_attempts INTEGER NOT NULL CHECK(max_attempts BETWEEN 1 AND 50),
+ pass_mark INTEGER NOT NULL CHECK(pass_mark BETWEEN 0 AND 100),
+ required INTEGER NOT NULL DEFAULT 1, retake INTEGER NOT NULL DEFAULT 1,
+ published INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS questions (
+ id INTEGER PRIMARY KEY, exam_id INTEGER NOT NULL REFERENCES exams(id),
+ prompt TEXT NOT NULL, image BLOB, options TEXT NOT NULL, correct INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS attempts (
+ id INTEGER PRIMARY KEY, exam_id INTEGER NOT NULL REFERENCES exams(id),
+ student_id INTEGER NOT NULL REFERENCES users(id), number INTEGER NOT NULL,
+ started INTEGER NOT NULL, deadline INTEGER NOT NULL, submitted INTEGER,
+ snapshot TEXT NOT NULL, answers TEXT NOT NULL DEFAULT '{}',
+ correct_count INTEGER, total INTEGER, passed INTEGER, threshold INTEGER NOT NULL,
+ UNIQUE(exam_id,student_id,number)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_attempt ON attempts(exam_id,student_id) WHERE submitted IS NULL;
+CREATE TABLE IF NOT EXISTS assignments (
+ id INTEGER PRIMARY KEY, course_id INTEGER NOT NULL REFERENCES courses(id),
+ title TEXT NOT NULL, instructions TEXT NOT NULL, image BLOB,
+ due INTEGER, published INTEGER NOT NULL DEFAULT 0, required INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS submissions (
+ id INTEGER PRIMARY KEY, assignment_id INTEGER NOT NULL REFERENCES assignments(id),
+ student_id INTEGER NOT NULL REFERENCES users(id), text TEXT NOT NULL, image BLOB,
+ submitted INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','accepted','returned')),
+ feedback TEXT NOT NULL DEFAULT '', reviewed INTEGER
+);
+CREATE TABLE IF NOT EXISTS course_progression (
+ course_id INTEGER PRIMARY KEY REFERENCES courses(id),
+ next_id INTEGER NOT NULL REFERENCES courses(id), CHECK(course_id<>next_id)
+);
+"""
+RNG=random.SystemRandom()
+def now(): return int(time.time())
+def parse_date(name,required=False):
+    value=request.form.get(name,"")
+    if not value:
+        if required: raise ValueError("Choose a date and time.")
+        return None
+    return int(datetime.strptime(value,"%Y-%m-%dT%H:%M").replace(tzinfo=ZONE).timestamp())
+
+def local_date(t):
+    return datetime.fromtimestamp(t,ZONE).strftime("%Y-%m-%dT%H:%M") if t else ""
+
+def register_assessment(bp,db,require,course,value,image):
+    def uid(): return g.user["id"]
+    def page(view,**kw): return render_template("app.html",page="assessment",view=view,fmt=timestamp,local_date=local_date,now=now(),**kw)
+    def exam(eid,write=False):
+        e=db().execute("SELECT * FROM exams WHERE id=?",(eid,)).fetchone()
+        if not e: abort(404)
+        c=course(e["course_id"],write)
+        if g.user["role"]=="student" and not e["published"]: abort(403)
+        return e,c
+    def assignment(aid,write=False):
+        a=db().execute("SELECT * FROM assignments WHERE id=?",(aid,)).fetchone()
+        if not a: abort(404)
+        c=course(a["course_id"],write)
+        if g.user["role"]=="student" and not a["published"]: abort(403)
+        return a,c
+    def attempt(tid):
+        t=db().execute("SELECT * FROM attempts WHERE id=? AND student_id=?",(tid,uid())).fetchone()
+        if not t: abort(404)
+        exam(t["exam_id"])
+        return t
+    def award(student,level,source,source_id,amount):
+        db().execute("INSERT OR IGNORE INTO learning_xp(student_id,level,source,source_id,amount,earned_at) VALUES(?,?,?,?,?,?)",(student,level,source,str(source_id),amount,now()))
+    def unlock(student,cid):
+        con=db()
+        link=con.execute("SELECT next_id FROM course_progression WHERE course_id=?",(cid,)).fetchone()
+        if not link: return False
+        dest=con.execute("SELECT * FROM courses WHERE id=? AND published=1",(link["next_id"],)).fetchone()
+        if not dest: return False
+        # Require at least one required published assessment; all published learning sets must have been studied.
+        if not con.execute("SELECT 1 FROM exams WHERE course_id=? AND required=1 AND published=1 UNION ALL SELECT 1 FROM assignments WHERE course_id=? AND required=1 AND published=1",(cid,cid)).fetchone(): return False
+        if con.execute("""SELECT 1 FROM decks d JOIN lessons l ON l.id=d.lesson_id WHERE l.course_id=? AND d.published=1
+          AND NOT EXISTS(SELECT 1 FROM studied_decks s WHERE s.student_id=? AND s.deck_id=d.id)""",(cid,student)).fetchone(): return False
+        if con.execute("""SELECT 1 FROM exams e WHERE e.course_id=? AND e.required=1 AND e.published=1 AND NOT EXISTS
+          (SELECT 1 FROM attempts a WHERE a.student_id=? AND a.exam_id=e.id AND a.passed=1)""",(cid,student)).fetchone(): return False
+        if con.execute("""SELECT 1 FROM assignments a WHERE a.course_id=? AND a.required=1 AND a.published=1 AND NOT EXISTS
+          (SELECT 1 FROM submissions s WHERE s.student_id=? AND s.assignment_id=a.id AND s.status='accepted')""",(cid,student)).fetchone(): return False
+        con.execute("INSERT OR IGNORE INTO enrollments(course_id,student_id) VALUES(?,?)",(dest["id"],student))
+        return True
+    def finish(t):
+        if t["submitted"]: return
+        items=json.loads(t["snapshot"]);answers=json.loads(t["answers"])
+        correct=sum(answers.get(str(i))==q["correct"] for i,q in enumerate(items))
+        total=len(items);passed=int(total>0 and correct*100>=t["threshold"]*total)
+        con=db()
+        con.execute("UPDATE attempts SET submitted=?,correct_count=?,total=?,passed=? WHERE id=? AND submitted IS NULL",(now(),correct,total,passed,t["id"]))
+        e=con.execute("SELECT e.*,c.level FROM exams e JOIN courses c ON c.id=e.course_id WHERE e.id=?",(t["exam_id"],)).fetchone()
+        if passed:
+            award(t["student_id"],e["level"],"exam_pass",e["id"],50)
+            unlock(t["student_id"],e["course_id"])
+    def expire_student():
+        con=db()
+        con.execute("BEGIN IMMEDIATE")
+        for t in con.execute("SELECT * FROM attempts WHERE student_id=? AND submitted IS NULL AND deadline<=?",(uid(),now())).fetchall():
+            finish(t)
+        # Re-evaluate configured progression after final set completion.
+        for r in con.execute("SELECT course_id FROM enrollments WHERE student_id=?",(uid(),)).fetchall(): unlock(uid(),r["course_id"])
+        con.commit()
+
+    @bp.get("/assessments")
+    @require()
+    def assessments():
+        teacher=g.user["role"]=="teacher"
+        if not teacher: expire_student()
+        if teacher:
+            courses=db().execute("SELECT * FROM courses WHERE ?=1 OR teacher_id=? ORDER BY level DESC,id",(g.user["owner"],uid())).fetchall()
+        else:
+            courses=db().execute("SELECT c.* FROM courses c JOIN enrollments e ON e.course_id=c.id WHERE e.student_id=? AND c.published=1 ORDER BY c.level DESC,c.id",(uid(),)).fetchall()
+        groups=[]
+        for c in courses:
+            exams=db().execute("SELECT * FROM exams WHERE course_id=? AND (?=1 OR published=1) ORDER BY opens,id",(c["id"],int(teacher))).fetchall()
+            tasks=db().execute("SELECT * FROM assignments WHERE course_id=? AND (?=1 OR published=1) ORDER BY due,id",(c["id"],int(teacher))).fetchall()
+            groups.append((c,exams,tasks))
+        return page("index",groups=groups,teacher=teacher)
+
+    def exam_fields():
+        title=value("title",120);opens=parse_date("opens",True);closes=parse_date("closes")
+        minutes=int(request.form.get("minutes","15"));limit=int(request.form.get("max_attempts","1"));mark=int(request.form.get("pass_mark","70"))
+        if not 1<=minutes<=180 or not 1<=limit<=50 or not 0<=mark<=100 or (closes and closes<=opens): raise ValueError("Check exam settings and dates.")
+        return (title,opens,closes,minutes,limit,mark,int(request.form.get("required")=="1"),int(request.form.get("retake")=="1"))
+
+    @bp.post("/courses/<int:cid>/exams")
+    @require("teacher")
+    def create_exam(cid):
+        course(cid,True)
+        try: fields=exam_fields()
+        except ValueError as e: flash(str(e));return redirect(url_for("learning.assessments"))
+        eid=db().execute("INSERT INTO exams(course_id,title,opens,closes,minutes,max_attempts,pass_mark,required,retake) VALUES(?,?,?,?,?,?,?,?,?)",(cid,*fields)).lastrowid
+        db().commit();return redirect(url_for("learning.exam_detail",eid=eid))
+
+    @bp.get("/exams/<int:eid>")
+    @require()
+    def exam_detail(eid):
+        e,c=exam(eid)
+        if g.user["role"]=="teacher":
+            questions=db().execute("SELECT id,prompt,options,correct,image IS NOT NULL AS has_image FROM questions WHERE exam_id=? ORDER BY id",(eid,)).fetchall()
+            rows=db().execute("SELECT a.*,u.name FROM attempts a JOIN users u ON u.id=a.student_id WHERE a.exam_id=? ORDER BY a.started DESC",(eid,)).fetchall()
+            return page("exam_teacher",exam=e,course=c,questions=questions,rows=rows,decode=json.loads)
+        expire_student()
+        rows=db().execute("SELECT * FROM attempts WHERE exam_id=? AND student_id=? ORDER BY number DESC",(eid,uid())).fetchall()
+        active=next((r for r in rows if not r["submitted"]),None)
+        allowed=e["opens"]<=now() and (e["closes"] is None or now()<e["closes"]) and len(rows)<e["max_attempts"]
+        return page("exam_student",exam=e,course=c,rows=rows,active=active,allowed=allowed)
+
+    @bp.post("/exams/<int:eid>/edit")
+    @require("teacher")
+    def edit_exam(eid):
+        e,c=exam(eid,True)
+        try: fields=exam_fields()
+        except ValueError as ex: flash(str(ex));return redirect(url_for("learning.exam_detail",eid=eid))
+        con=db();con.execute("BEGIN IMMEDIATE")
+        published=int(request.form.get("published")=="1")
+        if published and not con.execute("SELECT 1 FROM questions WHERE exam_id=?",(eid,)).fetchone():
+            con.rollback();flash("Add questions before publishing.");return redirect(url_for("learning.exam_detail",eid=eid))
+        if con.execute("SELECT 1 FROM attempts WHERE exam_id=? AND submitted IS NULL",(eid,)).fetchone():
+            con.rollback();flash("Wait until active attempts are submitted or expired.");return redirect(url_for("learning.exam_detail",eid=eid))
+        con.execute("UPDATE exams SET title=?,opens=?,closes=?,minutes=?,max_attempts=?,pass_mark=?,required=?,retake=?,published=? WHERE id=?",(*fields,published,eid))
+        con.commit();return redirect(url_for("learning.exam_detail",eid=eid))
+
+    @bp.post("/exams/<int:eid>/questions")
+    @require("teacher")
+    def add_question(eid):
+        e,c=exam(eid,True)
+        try:
+            prompt=value("prompt",6000,False);pic=image("question")
+            options=[x.strip() for x in request.form.get("options","").splitlines() if x.strip()]
+            correct=int(request.form.get("correct","1"))-1
+            if not (prompt or pic) or not 2<=len(options)<=6 or len(set(options))!=len(options) or any(len(x)>1000 for x in options) or not 0<=correct<len(options):
+                raise ValueError("Enter a question and 2–6 distinct options, with a valid correct option number.")
+        except ValueError as ex: flash(str(ex));return redirect(url_for("learning.exam_detail",eid=eid))
+        con=db();con.execute("BEGIN IMMEDIATE")
+        if con.execute("SELECT 1 FROM attempts WHERE exam_id=?",(eid,)).fetchone():
+            con.rollback();flash("Question bank is locked after the first attempt. Create a new test for changes.");return redirect(url_for("learning.exam_detail",eid=eid))
+        con.execute("INSERT INTO questions(exam_id,prompt,image,options,correct) VALUES(?,?,?,?,?)",(eid,prompt,pic,json.dumps(options,ensure_ascii=False),correct))
+        con.commit();return redirect(url_for("learning.exam_detail",eid=eid))
+
+    @bp.post("/questions/<int:qid>/delete")
+    @require("teacher")
+    def delete_question(qid):
+        q=db().execute("SELECT * FROM questions WHERE id=?",(qid,)).fetchone()
+        if not q: abort(404)
+        exam(q["exam_id"],True)
+        con=db();con.execute("BEGIN IMMEDIATE")
+        if con.execute("SELECT 1 FROM attempts WHERE exam_id=?",(q["exam_id"],)).fetchone():
+            con.rollback();flash("Questions cannot be deleted after attempts begin.")
+        else:
+            con.execute("DELETE FROM questions WHERE id=?",(qid,))
+            if not con.execute("SELECT 1 FROM questions WHERE exam_id=?",(q["exam_id"],)).fetchone():
+                con.execute("UPDATE exams SET published=0 WHERE id=?",(q["exam_id"],))
+            con.commit()
+        return redirect(url_for("learning.exam_detail",eid=q["exam_id"]))
+
+    @bp.get("/questions/<int:qid>/image")
+    @require()
+    def question_image(qid):
+        q=db().execute("SELECT * FROM questions WHERE id=?",(qid,)).fetchone()
+        if not q or not q["image"]: abort(404)
+        exam(q["exam_id"])
+        if g.user["role"]=="student":
+            rows=db().execute("SELECT snapshot FROM attempts WHERE exam_id=? AND student_id=?",(q["exam_id"],uid())).fetchall()
+            if not any(any(i["qid"]==qid for i in json.loads(r["snapshot"])) for r in rows): abort(403)
+        return send_file(io.BytesIO(q["image"]),mimetype="image/png",max_age=0)
+
+    @bp.post("/exams/<int:eid>/start")
+    @require("student")
+    def start_exam(eid):
+        e,c=exam(eid)
+        con=db();con.execute("BEGIN IMMEDIATE")
+        active=con.execute("SELECT * FROM attempts WHERE exam_id=? AND student_id=? AND submitted IS NULL",(eid,uid())).fetchone()
+        if active and active["deadline"]>now():
+            con.commit();return redirect(url_for("learning.take_exam",tid=active["id"]))
+        if active: finish(active)
+        n=con.execute("SELECT COUNT(*) FROM attempts WHERE exam_id=? AND student_id=?",(eid,uid())).fetchone()[0]
+        if e["opens"]>now() or (e["closes"] and e["closes"]<=now()) or n>=e["max_attempts"]:
+            con.commit();flash("Test is not available or attempt limit reached.");return redirect(url_for("learning.exam_detail",eid=eid))
+        rows=con.execute("SELECT * FROM questions WHERE exam_id=?",(eid,)).fetchall()
+        if not rows: con.rollback();abort(409)
+        items=[]
+        for q in rows:
+            options=json.loads(q["options"]);order=list(range(len(options)));RNG.shuffle(order)
+            items.append(dict(qid=q["id"],prompt=q["prompt"],image=bool(q["image"]),options=[options[i] for i in order],correct=order.index(q["correct"])))
+        RNG.shuffle(items)
+        start=now();deadline=min(start+60*e["minutes"],e["closes"] or start+60*e["minutes"])
+        tid=con.execute("INSERT INTO attempts(exam_id,student_id,number,started,deadline,snapshot,threshold) VALUES(?,?,?,?,?,?,?)",(eid,uid(),n+1,start,deadline,json.dumps(items,ensure_ascii=False),e["pass_mark"])).lastrowid
+        con.commit();return redirect(url_for("learning.take_exam",tid=tid))
+
+    @bp.route("/attempts/<int:tid>",methods=["GET","POST"])
+    @require("student")
+    def take_exam(tid):
+        con=db();con.execute("BEGIN IMMEDIATE");t=attempt(tid);e,c=exam(t["exam_id"])
+        items=json.loads(t["snapshot"])
+        if not t["submitted"] and now()>=t["deadline"]: finish(t)
+        elif not t["submitted"] and request.method=="POST":
+            answers=json.loads(t["answers"])
+            index=request.form.get("index",type=int)
+            selected=request.form.get("selected",type=int)
+            if index is not None and selected is not None and 0<=index<len(items) and 0<=selected<len(items[index]["options"]):
+                answers[str(index)]=selected
+                con.execute("UPDATE attempts SET answers=? WHERE id=?",(json.dumps(answers),tid))
+            t=attempt(tid)
+            if request.form.get("action")=="submit": finish(t)
+        t=attempt(tid);con.commit()
+        if t["submitted"]: return page("result",exam=e,attempt=t)
+        if request.method=="POST":
+            nxt=request.form.get("next",type=int)
+            return redirect(url_for("learning.take_exam",tid=tid,q=max(0,min(len(items)-1,nxt if nxt is not None else 0))))
+        index=max(0,min(len(items)-1,request.args.get("q",0,type=int)))
+        # Never send the correct option index or answer key to the learner.
+        item={k:v for k,v in items[index].items() if k!="correct"}
+        return page("take",exam=e,attempt=t,item=item,index=index,count=len(items),answers=json.loads(t["answers"]))
+
+    @bp.post("/courses/<int:cid>/assignments")
+    @require("teacher")
+    def create_assignment(cid):
+        course(cid,True)
+        try:
+            title=value("title",120);instructions=value("instructions",8000,False);pic=image("prompt");due=parse_date("due")
+            if not (instructions or pic): raise ValueError("Add instructions or an image.")
+        except ValueError as ex: flash(str(ex));return redirect(url_for("learning.assessments"))
+        aid=db().execute("INSERT INTO assignments(course_id,title,instructions,image,due,required,published) VALUES(?,?,?,?,?,?,?)",(cid,title,instructions,pic,due,int(request.form.get("required")=="1"),int(request.form.get("published")=="1"))).lastrowid
+        db().commit();return redirect(url_for("learning.assignment_detail",aid=aid))
+
+    @bp.get("/assignments/<int:aid>")
+    @require()
+    def assignment_detail(aid):
+        a,c=assignment(aid)
+        if g.user["role"]=="teacher":
+            rows=db().execute("SELECT s.*,u.name FROM submissions s JOIN users u ON u.id=s.student_id WHERE assignment_id=? ORDER BY submitted DESC",(aid,)).fetchall()
+        else:
+            rows=db().execute("SELECT * FROM submissions WHERE assignment_id=? AND student_id=? ORDER BY submitted DESC",(aid,uid())).fetchall()
+        return page("assignment",assignment=a,course=c,rows=rows,teacher=g.user["role"]=="teacher")
+
+    @bp.post("/assignments/<int:aid>/publish")
+    @require("teacher")
+    def publish_assignment(aid):
+        a,c=assignment(aid,True)
+        db().execute("UPDATE assignments SET published=? WHERE id=?",(int(request.form.get("published")=="1"),aid));db().commit()
+        return redirect(url_for("learning.assignment_detail",aid=aid))
+
+    @bp.get("/assignments/<int:aid>/image")
+    @require()
+    def assignment_image(aid):
+        a,c=assignment(aid)
+        if not a["image"]: abort(404)
+        return send_file(io.BytesIO(a["image"]),mimetype="image/png",max_age=0)
+
+    @bp.post("/assignments/<int:aid>/submit")
+    @require("student")
+    def submit_assignment(aid):
+        a,c=assignment(aid)
+        if a["due"] and now()>a["due"]: flash("Submission deadline has passed.");return redirect(url_for("learning.assignment_detail",aid=aid))
+        try:
+            text=value("answer",8000,False);pic=image("answer")
+            if not (text or pic): raise ValueError("Enter an answer or upload an image.")
+        except ValueError as ex: flash(str(ex));return redirect(url_for("learning.assignment_detail",aid=aid))
+        con=db();con.execute("BEGIN IMMEDIATE")
+        if con.execute("SELECT 1 FROM submissions WHERE assignment_id=? AND student_id=? AND status IN ('pending','accepted')",(aid,uid())).fetchone():
+            con.rollback();flash("You already have a pending or accepted submission.")
+        else:
+            con.execute("INSERT INTO submissions(assignment_id,student_id,text,image,submitted) VALUES(?,?,?,?,?)",(aid,uid(),text,pic,now()));con.commit()
+        return redirect(url_for("learning.assignment_detail",aid=aid))
+
+    @bp.get("/submissions/<int:sid>/image")
+    @require()
+    def submission_image(sid):
+        s=db().execute("SELECT * FROM submissions WHERE id=?",(sid,)).fetchone()
+        if not s or not s["image"]: abort(404)
+        assignment(s["assignment_id"])
+        if g.user["role"]=="student" and s["student_id"]!=uid(): abort(403)
+        return send_file(io.BytesIO(s["image"]),mimetype="image/png",max_age=0)
+
+    @bp.post("/submissions/<int:sid>/review")
+    @require("teacher")
+    def review_submission(sid):
+        s=db().execute("SELECT * FROM submissions WHERE id=?",(sid,)).fetchone()
+        if not s: abort(404)
+        a,c=assignment(s["assignment_id"],True)
+        status=request.form.get("status")
+        if status not in ("accepted","returned"): abort(400)
+        try: feedback=value("feedback",4000,False)
+        except ValueError: abort(400)
+        con=db();con.execute("BEGIN IMMEDIATE")
+        updated=con.execute("UPDATE submissions SET status=?,feedback=?,reviewed=? WHERE id=? AND status='pending'",(status,feedback,now(),sid))
+        if updated.rowcount and status=="accepted":
+            award(s["student_id"],c["level"],"assignment_accept",a["id"],30)
+            unlock(s["student_id"],c["id"])
+        con.commit();return redirect(url_for("learning.assignment_detail",aid=a["id"]))
+
+    @bp.post("/courses/<int:cid>/progression")
+    @require("teacher")
+    def progression(cid):
+        c=course(cid,True);dest=request.form.get("next_id",type=int)
+        if not dest:
+            db().execute("DELETE FROM course_progression WHERE course_id=?",(cid,))
+        else:
+            target=course(dest,True)
+            levels=["N5","N4","N3","N2"]
+            if levels.index(target["level"])!=levels.index(c["level"])+1 or target["teacher_id"]!=c["teacher_id"]: abort(400)
+            db().execute("INSERT INTO course_progression VALUES(?,?) ON CONFLICT(course_id) DO UPDATE SET next_id=excluded.next_id",(cid,dest))
+        db().commit();return redirect(url_for("learning.assessments"))

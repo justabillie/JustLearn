@@ -35,10 +35,12 @@ function animate(t){
   frame=requestAnimationFrame(animate);
 }
 document.querySelectorAll("form").forEach(form=>form.addEventListener("submit",(event)=>{
-  if(form.dataset.confirm && !window.confirm(form.dataset.confirm)){event.preventDefault();return;}
+  if((form.dataset.confirm || event.submitter?.dataset.submitConfirm) && !window.confirm(form.dataset.confirm || event.submitter.dataset.submitConfirm)){event.preventDefault();return;}
 
   loading.hidden=false;if(!reduced){cancelAnimationFrame(frame);history=[];last=0;frame=requestAnimationFrame(animate)}
 }));
 window.addEventListener("pageshow",()=>{loading.hidden=true;cancelAnimationFrame(frame)});
 
 const flashcard=document.getElementById("practice-card");if(flashcard){let x=0,y=0,drag=false,ignoreClick=false;const flip=()=>{const f=document.getElementById("card-front"),b=document.getElementById("card-back");f.hidden=!f.hidden;b.hidden=!b.hidden};flashcard.addEventListener("click",()=>{if(!ignoreClick)flip();ignoreClick=false});flashcard.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();flip()}});flashcard.addEventListener("pointerdown",e=>{x=e.clientX;y=e.clientY;drag=true;ignoreClick=false;flashcard.setPointerCapture(e.pointerId)});flashcard.addEventListener("pointerup",e=>{if(!drag)return;drag=false;const dx=e.clientX-x,dy=e.clientY-y;if(Math.abs(dx)>65&&Math.abs(dx)>Math.abs(dy)*1.5){ignoreClick=true;document.getElementById("rate-form").requestSubmit(document.getElementById(dx>0?"known":"not-known"))}});flashcard.addEventListener("pointercancel",()=>{drag=false});}
+
+const clock=document.getElementById("exam-clock");if(clock){const end=Number(clock.dataset.deadline),start=Number(clock.dataset.serverNow),base=performance.now();let expired=false;function tick(){const left=Math.max(0,Math.ceil(end-start-(performance.now()-base)/1000));clock.textContent="Time left: "+Math.floor(left/60)+":"+String(left%60).padStart(2,"0");if(left===0&&!expired){expired=true;document.getElementById("exam-form").requestSubmit()}}tick();setInterval(tick,250)}

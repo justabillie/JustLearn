@@ -35,7 +35,7 @@
 <section class="panel invite" aria-live="polite"><h2>Code for {{ target_name }}</h2><p>Copy now and share privately. Valid for 24 hours; only usable once.</p><output id="activation-code">{{ code }}</output><button type="button" id="copy-code">Copy code</button><small id="copy-status" role="status"></small></section>
 {% endif %}
 <a class="panel tile-link" href="{{ url_for('learning.index') }}"><span class="level-icon">学</span><span><strong>Courses &amp; flashcards</strong><small>Manage learning content</small></span><span class="arrow">›</span></a>
-<section class="panel"><h2>Add a person</h2><form method="post" action="{{ url_for('create_person') }}" class="stack">{{ csrf() }}<input type="hidden" name="person_token" value="{{ person_token }}"><label>Display name<input name="name" required maxlength="80" placeholder="Test Student"></label><label>Role<select name="role"><option value="student">Student</option>{% if g.user.owner %}<option value="teacher">Teacher</option>{% endif %}</select></label><label class="check"><input type="checkbox" name="confirm_same_name" value="1">A different person with the same name (only if necessary)</label><button class="primary">Create &amp; generate code</button></form></section>
+<a class="panel tile-link" href="{{ url_for('learning.assessments') }}"><span class="level-icon">✓</span><span><strong>Tests &amp; assignments</strong><small>Author, schedule and review</small></span><span class="arrow">›</span></a><section class="panel"><h2>Add a person</h2><form method="post" action="{{ url_for('create_person') }}" class="stack">{{ csrf() }}<input type="hidden" name="person_token" value="{{ person_token }}"><label>Display name<input name="name" required maxlength="80" placeholder="Test Student"></label><label>Role<select name="role"><option value="student">Student</option>{% if g.user.owner %}<option value="teacher">Teacher</option>{% endif %}</select></label><label class="check"><input type="checkbox" name="confirm_same_name" value="1">A different person with the same name (only if necessary)</label><button class="primary">Create &amp; generate code</button></form></section>
 <section><h2>People <small>{{ users|length }}</small></h2>
 {% for u in users %}
 <article class="panel person"><div class="person-head"><div><strong>{{ u.name }}</strong><p>{{ u.role|capitalize }} · ID #{{ u.id }} · {{ ('@' ~ u.username) if u.username else ('Code expired' if u.expires_at and u.expires_at<=now else 'Awaiting activation') }}</p></div><span class="status">{{ 'Archived' if u.archived else ('Active' if u.username else 'Pending') }}</span></div>
@@ -45,9 +45,11 @@
 </section>
 {% elif page=='student' %}
 <div class="eyebrow">STUDENT WORKSPACE</div><h1>こんにちは、{{ g.user.name }}。</h1><p>Welcome to JustLearn.</p>
-<section class="panel"><h2>Needs your attention</h2><p>No tests or assignments available yet.</p><small>Assessments are not implemented in this phase.</small></section>
+<section class="panel"><h2>Needs your attention</h2><p>Check available tests, deadlines and assignments.</p><a class="button-link" href="{{ url_for('learning.assessments') }}">Tests &amp; assignments ›</a></section>
 <section class="panel"><h2>Reminders & daily revision</h2><a class="button-link" href="{{ url_for('learning.review') }}">View daily review ›</a></section><a class="panel tile-link" href="{{ url_for('learning.leaderboard') }}"><span class="level-icon">★</span><span>Streak &amp; leaderboard</span><span class="arrow">›</span></a>
 <section class="panel"><h2>Your courses</h2><p>Browse your assigned lessons and flashcards.</p><a class="button-link" href="{{ url_for('learning.index') }}">Learn ›</a></section>
+{% elif page=='assessment' %}
+{% include 'assessment.html' %}
 {% elif page=='practice' %}
 {% include 'practice.html' %}
 {% elif page=='learning' %}
