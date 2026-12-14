@@ -250,7 +250,9 @@ def create_app(config=None):
     @app.get("/me")
     @require("student")
     def me():
-        return render_template("app.html",page="me")
+        eq={r["category"]:r["item_id"] for r in db().execute("SELECT category,item_id FROM avatar_equipped WHERE student_id=?",(g.user["id"],))}
+        eq["appearance"]=appearance_for(db(),g.user["id"])
+        return render_template("app.html",page="me",profile_avatar=eq)
 
     @app.context_processor
     def navigation_context():

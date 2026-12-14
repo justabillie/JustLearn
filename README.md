@@ -46,3 +46,6 @@ Run init-db once after pulling (additive avatar_appearance table). Basic avatar 
 
 ## Permanent student deletion
 Run init-db after pulling. People > Delete account (or Archived students > Delete) opens a confirmation page. Permanent deletion removes that student's account and all dependent learning, assessment, XP and avatar records, and invalidates old sessions/codes. Other students and course content are preserved. Retired numeric IDs and opaque creation tokens prevent stale session and form replay; an anonymous teacher deletion event is retained. Database backups are not automatically erased. Use Archive for reversible access removal.
+
+## Mobile navigation and shop update
+Sticky header with back fallback, student tabs Home/Learn/Tasks/Chibi/Me, sticky mobile fitting room without automatic scroll jumps, scoped teacher access to student avatars and visual catalog previews. Character art remains procedural until rigged modular assets are provided.

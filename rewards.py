@@ -160,9 +160,14 @@ def register_rewards(bp,db,require):
         con.commit();return redirect(url_for("learning.shop"))
 
     @bp.get("/avatar/<int:student_id>")
-    @require("student")
+    @require()
     def avatar_profile(student_id):
-        student=peer(student_id);eq,expiry=avatar(student_id)
+        if g.user["role"]=="teacher":
+            student=db().execute("SELECT id,name FROM users WHERE id=? AND role='student' AND (?=1 OR created_by=?)",(student_id,g.user["owner"],uid())).fetchone()
+            if not student: abort(403)
+        else:
+            student=peer(student_id)
+        eq,expiry=avatar(student_id)
         animations=db().execute("""SELECT r.* FROM reward_catalog r JOIN reward_inventory i ON i.item_id=r.id
           WHERE i.student_id=? AND r.category='Animation' ORDER BY r.price""",(uid(),)).fetchall()
         return page("avatar",student=student,equipped=eq,expiry=expiry,now=now(),animations=animations,wallet=wallet(student_id))
@@ -204,7 +209,7 @@ def register_rewards(bp,db,require):
     @require("teacher")
     def reward_admin():
         if not g.user["owner"]:abort(403)
-        return page("admin",items=db().execute("SELECT * FROM reward_catalog ORDER BY category,price").fetchall(),
+        return page("admin",equipped={"appearance":DEFAULT_APPEARANCE},items=db().execute("SELECT * FROM reward_catalog ORDER BY category,price").fetchall(),
                     spending=db().execute("""SELECT s.*,u.name,r.name item FROM xp_spending s JOIN users u ON u.id=s.student_id JOIN reward_catalog r ON r.id=s.item_id ORDER BY spent DESC LIMIT 100""").fetchall())
 
     @bp.post("/reward-admin/<item_id>")
