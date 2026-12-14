@@ -1,0 +1,118 @@
+"""Real-browser acceptance checks. Uses a disposable DB, never the user's data."""
+import os
+import tempfile
+import time
+import threading
+import sqlite3
+from pathlib import Path
+from PIL import Image
+from werkzeug.security import generate_password_hash
+from werkzeug.serving import make_server
+from playwright.sync_api import sync_playwright, expect
+from app import create_app
+
+OUT=Path("browser-previews")
+OUT.mkdir(exist_ok=True)
+for asset in ("brand-mark.webp","brand-icons.webp"):
+    with Image.open(Path("static")/asset) as im:
+        im.load()
+        assert im.width>0
+
+with tempfile.TemporaryDirectory() as tmp:
+    db=Path(tmp)/"visual.sqlite3"
+    app=create_app({"TESTING":True,"SECRET_KEY":"browser-only-test-secret-"*3,"DATABASE":str(db),"SESSION_COOKIE_SECURE":False})
+    runner=app.test_cli_runner()
+    assert runner.invoke(args=["init-db"]).exit_code==0
+    assert runner.invoke(args=["create-owner","--name","Teacher","--username","teacher","--password","teach123"]).exit_code==0
+    ts=int(time.time())
+    with sqlite3.connect(db) as con:
+        con.execute("INSERT INTO users(id,name,role,created_by,username,password_hash,created_at) VALUES(2,'Hana','student',1,'hana',?,?)",(generate_password_hash("learn123"),ts))
+        con.execute("INSERT INTO users(id,name,role,created_by,username,password_hash,created_at) VALUES(3,'Ren','student',1,'ren',?,?)",(generate_password_hash("learn123"),ts))
+        con.execute("INSERT INTO courses(id,teacher_id,level,title,published) VALUES(1,1,'N5','Japanese N5',1)")
+        con.execute("INSERT INTO lessons(id,course_id,position,title) VALUES(1,1,1,'Lesson 1')")
+        con.executemany("INSERT INTO enrollments VALUES(1,?)",[(2,),(3,)])
+        con.execute("INSERT INTO decks(id,lesson_id,title,category,published) VALUES(1,1,'Everyday Japanese','Vocabulary',1)")
+        con.executemany("INSERT INTO cards(id,deck_id,front,back) VALUES(?,1,?,?)",[(1,"学校","がっこう · School"),(2,"先生","せんせい · Teacher"),(3,"学生","がくせい · Student")])
+        con.execute("INSERT INTO exams(id,course_id,title,opens,closes,minutes,max_attempts,pass_mark,published) VALUES(1,1,'Lesson 1 quiz',?,?,15,2,70,1)",(ts-60,ts+86400))
+        con.execute("INSERT INTO assignments(id,course_id,title,instructions,due,published) VALUES(1,1,'Writing practice','Write three sentences.',?,1)",(ts+86400,))
+        con.execute("INSERT INTO learning_xp(student_id,level,source,source_id,amount,earned_at) VALUES(2,'N5','fixture','1',1200,?)",(ts,))
+    server=make_server("127.0.0.1",0,app,threaded=True)
+    threading.Thread(target=server.serve_forever,daemon=True).start()
+    base=f"http://127.0.0.1:{server.server_port}"
+    try:
+        with sync_playwright() as p:
+            browser=p.chromium.launch(headless=True,args=["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"])
+            ctx=browser.new_context(viewport={"width":390,"height":844},device_scale_factor=1,is_mobile=True,has_touch=True,color_scheme="light")
+            page=ctx.new_page();errors=[]
+            page.on("pageerror",lambda e: errors.append(str(e)))
+            def go(path):
+                page.goto(base+path,wait_until="networkidle")
+            def shot(name,full=False):
+                page.screenshot(path=str(OUT/(name+".png")),full_page=full,animations="disabled")
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"),"horizontal overflow on "+name
+            go("/login")
+            shot("01-login-light")
+            page.locator('input[name=username]').fill("hana")
+            page.locator('input[name=password]').fill("learn123")
+            page.get_by_role("button",name="Sign in",exact=True).click()
+            expect(page.locator(".welcome")).to_be_visible()
+            expect(page.locator(".welcome .chibi-view")).to_have_attribute("data-render-state","ready")
+            expect(page.get_by_text("Lesson 1 quiz",exact=True)).to_be_visible()
+            expect(page.get_by_text("Writing practice",exact=True)).to_be_visible()
+            shot("02-student-home-light",True)
+            page.evaluate("localStorage.setItem('jl-theme','dark')")
+            go("/")
+            shot("03-student-home-dark",True)
+            go("/learn/shop")
+            expect(page.locator(".chibi-view")).to_have_attribute("data-render-state","ready")
+            expect(page.locator(".item-thumb").first).to_have_attribute("data-render-state","ready")
+            # Ensure the frame contains a nonempty rendered model.
+            assert page.locator(".chibi-view").evaluate("(c)=>c.getContext('2d').getImageData(0,0,c.width,c.height).data.some((v,i)=>i%4===3&&v>100)")
+            initial=page.locator(".chibi-view").evaluate("(c)=>c.toDataURL()")
+            page.locator('[data-item="beret"].item-preview').click()
+            expect(page.locator("#preview-label")).to_contain_text("Cloud beret")
+            assert page.locator(".chibi-view").evaluate("(c)=>c.toDataURL()")!=initial
+            page.locator('[data-shop-filter="Headwear"]').click()
+            assert page.locator(".shop-item:visible").count()==3
+            shot("04-shop-dark",True)
+            page.locator("#compare-avatar").click()
+            expect(page.locator("#compare-avatar")).to_contain_text("Show try-on")
+            page.locator("#compare-avatar").click()
+            box=page.locator(".chibi-view").bounding_box()
+            before=page.locator(".chibi-view").evaluate("(c)=>c.toDataURL()")
+            page.mouse.move(box["x"]+box["width"]/2,box["y"]+box["height"]/2)
+            page.mouse.down();page.mouse.move(box["x"]+box["width"]/2+80,box["y"]+box["height"]/2,steps=8);page.mouse.up()
+            assert page.locator(".chibi-view").evaluate("(c)=>c.toDataURL()")!=before
+            page.locator('[data-shop-filter="Animation"]').click()
+            page.locator('[data-item="wave"].item-preview').click()
+            page.wait_for_timeout(600)
+            shot("05-greeting-preview")
+            page.locator('[data-shop-filter="Headwear"]').click()
+            page.locator('[data-id="beret"] form button').click()
+            expect(page.locator("#confirm-sheet")).to_be_visible()
+            page.locator("#confirm-cancel").click()
+            expect(page.locator(".wallet-main h2")).to_have_text("1200")
+            go("/learn/decks/1")
+            page.get_by_role("button",name="Start or resume practice").click()
+            card=page.locator("#practice-card")
+            expect(card).to_be_visible();card.click()
+            expect(card).to_have_class("panel flashcard flipped")
+            shot("06-flashcard-flip")
+            page.locator("#known").click()
+            expect(page.get_by_text("1 / 3 answered",exact=False)).to_be_visible()
+            shot("07-flashcard-next")
+            assert not errors,errors
+            ctx.close()
+            teacher=browser.new_context(viewport={"width":1280,"height":900},color_scheme="light")
+            page=teacher.new_page()
+            page.on("pageerror",lambda e: errors.append(str(e)))
+            go("/login");page.locator('input[name=username]').fill("teacher");page.locator('input[name=password]').fill("teach123")
+            page.get_by_role("button",name="Sign in",exact=True).click()
+            expect(page.locator(".dashboard-hero")).to_be_visible()
+            shot("08-teacher-desktop")
+            go("/learn/courses/1");shot("09-teacher-course")
+            assert not errors,errors
+            teacher.close();browser.close()
+    finally:
+        server.shutdown()
+print("Browser checks passed; screenshots in browser-previews.")
