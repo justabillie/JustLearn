@@ -134,7 +134,7 @@ def create_app(config=None):
         if request.method == "POST":
             expected = session.get("csrf","")
             supplied = request.form.get("csrf","")
-            if not expected or not hmac.compare_digest(expected,supplied):
+            if not expected or not hmac.compare_digest(expected.encode(),supplied.encode()):
                 abort(400)
         if "csrf" not in session:
             session["csrf"] = secrets.token_urlsafe(32)
