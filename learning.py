@@ -321,7 +321,7 @@ def register_learning(app, db, require):
         else:
             con=db()
             con.execute("BEGIN IMMEDIATE")
-            next_id=con.execute("SELECT COALESCE(MAX(id),0)+1 FROM (SELECT id FROM cards UNION ALL SELECT card_id AS id FROM practice_items UNION ALL SELECT card_id AS id FROM card_progress)").fetchone()[0]
+            next_id=con.execute("SELECT COALESCE(MAX(id),0)+1 FROM (SELECT id FROM cards UNION ALL SELECT card_id AS id FROM practice_items UNION ALL SELECT card_id AS id FROM card_progress UNION ALL SELECT id FROM retired_curriculum_cards)").fetchone()[0]
             con.execute("INSERT INTO cards(id,deck_id,front,back,front_image,back_image) VALUES(?,?,?,?,?,?)",(next_id,did,front,back,fi,bi))
         db().commit()
         return redirect(url_for("learning.deck_detail",did=did))

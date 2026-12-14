@@ -5,6 +5,7 @@ import unicodedata
 from pathlib import Path
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS retired_curriculum_cards (id INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS curriculum_tracks (
  course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
  track TEXT NOT NULL CHECK(track IN ('kanji','vocabulary')),
@@ -110,8 +111,47 @@ def import_curriculum(con,course_id,data):
             con.execute("INSERT INTO deck_sequence VALUES(?,?,?)",(did,lid,n))
             # Match normal editor's non-reusable card id policy.
             first=con.execute("""SELECT COALESCE(MAX(id),0)+1 FROM
-              (SELECT id FROM cards UNION ALL SELECT card_id FROM practice_items UNION ALL SELECT card_id FROM card_progress)""").fetchone()[0]
+              (SELECT id FROM cards UNION ALL SELECT card_id FROM practice_items UNION ALL SELECT card_id FROM card_progress UNION ALL SELECT id FROM retired_curriculum_cards)""").fetchone()[0]
             con.executemany("INSERT INTO cards(id,deck_id,front,back) VALUES(?,?,?,?)",
                             [(first+i,did,c["front"],c["back"]) for i,c in enumerate(u["cards"])])
             counts["created_decks"]+=1;counts["created_cards"]+=len(u["cards"])
+    return counts
+
+def remove_test_lessons(con,course_id):
+    """Remove only legacy top-level Lesson 1–25 categories in the selected N5 course.
+    The imported tracks and other courses are never targeted. Caller owns transaction."""
+    tracks=con.execute("SELECT COUNT(*) FROM curriculum_tracks WHERE course_id=?",(course_id,)).fetchone()[0]
+    if tracks!=2:
+        raise ValueError("Import both N5 tracks before removing test lessons.")
+    ids=[r[0] for r in con.execute("""SELECT l.id,l.title FROM lessons l WHERE l.course_id=?
+        AND NOT EXISTS(SELECT 1 FROM curriculum_tracks t WHERE t.lesson_id=l.id)
+        AND NOT EXISTS(SELECT 1 FROM deck_sequence s WHERE s.lesson_id=l.id)""",(course_id,))
+        if r[1].strip().casefold() in {f"lesson {n}" for n in range(1,26)}]
+    counts={"lessons":len(ids),"decks":0,"cards":0,"assessment_links":0}
+    if not ids: return counts
+    marks=",".join("?" for _ in ids)
+    ds=f"SELECT id FROM decks WHERE lesson_id IN ({marks})"
+    cs=f"SELECT id FROM cards WHERE deck_id IN ({ds})"
+    counts["decks"]=con.execute(f"SELECT COUNT(*) FROM decks WHERE id IN ({ds})",ids).fetchone()[0]
+    counts["cards"]=con.execute(f"SELECT COUNT(*) FROM cards WHERE id IN ({cs})",ids).fetchone()[0]
+    # Remember deleted card IDs, including deleted historical test cards, so XP awards
+    # and stale card URLs can never attach to a newly created card.
+    con.execute(f"INSERT OR IGNORE INTO retired_curriculum_cards SELECT id FROM cards WHERE deck_id IN ({ds})",ids)
+    con.execute(f"INSERT OR IGNORE INTO retired_curriculum_cards SELECT card_id FROM practice_items WHERE deck_id IN ({ds})",ids)
+    revision_ids=[r[0] for r in con.execute(f"""SELECT DISTINCT s.id FROM practice_sessions s JOIN practice_items i ON i.session_id=s.id
+        WHERE s.kind='revision' AND i.deck_id IN ({ds})""",ids)]
+    con.execute(f"DELETE FROM card_progress WHERE card_id IN ({cs})",ids)
+    con.execute(f"DELETE FROM card_progress WHERE card_id IN (SELECT card_id FROM practice_items WHERE deck_id IN ({ds}))",ids)
+    con.execute(f"DELETE FROM practice_items WHERE deck_id IN ({ds}) OR session_id IN (SELECT id FROM practice_sessions WHERE deck_id IN ({ds}))",ids+ids)
+    con.execute(f"DELETE FROM practice_sessions WHERE deck_id IN ({ds})",ids)
+    for sid in revision_ids:
+        con.execute("DELETE FROM practice_sessions WHERE id=? AND NOT EXISTS(SELECT 1 FROM practice_items WHERE session_id=?)",(sid,sid))
+    con.execute(f"DELETE FROM studied_decks WHERE deck_id IN ({ds})",ids)
+    # Preserve exams/assignments themselves and their submissions; only detach deleted categories.
+    for table in ("exam_categories","assignment_categories"):
+        counts["assessment_links"]+=con.execute(f"DELETE FROM {table} WHERE lesson_id IN ({marks})",ids).rowcount
+    con.execute(f"DELETE FROM cards WHERE deck_id IN ({ds})",ids)
+    con.execute(f"DELETE FROM decks WHERE lesson_id IN ({marks})",ids)
+    con.execute(f"DELETE FROM category_rules WHERE lesson_id IN ({marks})",ids)
+    con.execute(f"DELETE FROM lessons WHERE id IN ({marks})",ids)
     return counts

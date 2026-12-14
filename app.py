@@ -13,7 +13,7 @@ from practice import SCHEMA as PRACTICE_SCHEMA
 from assessment import SCHEMA as ASSESSMENT_SCHEMA
 from rewards import SCHEMA as REWARD_SCHEMA, seed as seed_rewards, appearance_for, saved_avatar, avatar_expiry, badges_for, spent_xp, needs_starter, ensure_starter
 from notices import build_notices
-from curriculum import SCHEMA as CURRICULUM_SCHEMA, load_payload, import_curriculum
+from curriculum import SCHEMA as CURRICULUM_SCHEMA, load_payload, import_curriculum, remove_test_lessons
 
 import click
 from flask import (Flask, abort, flash, g, redirect, render_template,
@@ -584,7 +584,8 @@ def create_app(config=None):
     @app.cli.command("import-n5")
     @click.option("--file","source_file",type=click.Path(exists=True,dir_okay=False),required=True)
     @click.option("--course-id",type=int,default=None)
-    def import_n5(source_file,course_id):
+    @click.option("--remove-test-lessons","remove_test_lessons_flag",is_flag=True,help="Remove old top-level Lesson 1–25 categories after import; save a database backup first.")
+    def import_n5(source_file,course_id,remove_test_lessons_flag=False):
         try: data=load_payload(source_file)
         except (ValueError,OSError,TypeError,KeyError) as e: raise click.ClickException(str(e))
         init_db()
@@ -596,13 +597,24 @@ def create_app(config=None):
             if not candidates:
                 raise click.ClickException("No N5 course yet. Create one from the teacher dashboard first.")
             course_id=candidates[0]["id"]
+        if remove_test_lessons_flag:
+            # Consistent SQLite backup, not a raw copy of a potentially active database.
+            backup=Path(app.config["DATABASE"]).with_name("justlearn-before-cleanup-"+secrets.token_hex(8)+".sqlite3")
+            fd=os.open(backup,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+            os.close(fd)
+            with sqlite3.connect(str(backup)) as dest:
+                con.backup(dest)
+            click.echo("Database backup: "+str(backup))
         con.execute("BEGIN IMMEDIATE")
         try:
             counts=import_curriculum(con,course_id,data)
+            removed=remove_test_lessons(con,course_id) if remove_test_lessons_flag else None
             con.commit()
         except (ValueError,sqlite3.IntegrityError) as e:
             con.rollback();raise click.ClickException(str(e))
         click.echo(f"N5 import complete: course {course_id}; {counts['created_decks']} new decks, {counts['created_cards']} new cards, {counts['existing_decks']} existing decks preserved.")
+        if removed is not None:
+            click.echo(f"Removed {removed['lessons']} old test lessons, {removed['decks']} test decks, {removed['cards']} test cards. Detached {removed['assessment_links']} assessment category links; XP and accounts preserved.")
 
     @app.cli.command("create-owner")
     @click.option("--name",prompt=True,default="Teacher")
