@@ -201,7 +201,7 @@ def seed(con):
           AND e.category='Pet' AND e.item_id=pet_display.item_id)""")
     con.execute("DELETE FROM avatar_equipped WHERE category IN ('Pet','PetGear')")
     for row in con.execute("SELECT id FROM users WHERE role='student' AND username IS NOT NULL").fetchall():
-        ensure_starter(con,row["id"])
+        ensure_starter(con,row[0])
 def register_rewards(bp,db,require):
     def uid():return g.user["id"]
     def page(view,**kw):return render_template("app.html",page="rewards",view=view,**kw)
