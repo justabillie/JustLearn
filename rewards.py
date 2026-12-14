@@ -157,7 +157,10 @@ def register_rewards(bp,db,require):
     @bp.post("/greetings/<int:gid>/read")
     @require("student")
     def read_greeting(gid):
-        db().execute("UPDATE greetings SET read_at=? WHERE id=? AND recipient=? AND read_at IS NULL",(now(),gid,uid()));db().commit()
+        db().execute("UPDATE greetings SET read_at=? WHERE id=? AND recipient=? AND read_at IS NULL",(now(),gid,uid()))
+        if db().execute("SELECT 1 FROM greetings WHERE id=? AND recipient=?",(gid,uid())).fetchone():
+            db().execute("INSERT OR IGNORE INTO notice_reads VALUES(?,?,?)",(uid(),"greet:"+str(gid),now()))
+        db().commit()
         return redirect(url_for("learning.notifications"))
 
     @bp.get("/reward-admin")

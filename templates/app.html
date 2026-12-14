@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#eaf2f8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="{{ url_for('static',filename='manifest.webmanifest') }}">
 <title>JustLearn · 学</title>
 <link rel="icon" href="{{ url_for('static',filename='logo.svg') }}" type="image/svg+xml">
 <link rel="stylesheet" href="{{ url_for('static',filename='style.css') }}">
@@ -12,7 +14,8 @@
 </head>
 <body>
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{ session.csrf }}">{% endmacro %}
-<header class="top"><a class="brand" href="{{ url_for('home') }}"><img src="{{ url_for('static',filename='logo.svg') }}" alt=""><span>Just<span class="accent">Learn</span></span></a><button id="theme" type="button" class="icon-button" aria-label="Change appearance">◐</button></header>
+{% macro glyph(name) %}<svg class="glyph" viewBox="0 0 48 48" aria-hidden="true"><use href="{{ url_for('static',filename='icons.svg') }}#{{ name }}"></use></svg>{% endmacro %}
+<header class="top"><a class="brand" href="{{ url_for('home') }}"><img src="{{ url_for('static',filename='logo.svg') }}" alt=""><span>Just<span class="accent">Learn</span></span></a><div class="header-tools">{% if g.user and g.user.role=="student" %}<a class="icon-button bell" href="{{ url_for('learning.notifications') }}" aria-label="Notifications, {{ unread_count }} unread">{{ glyph("bell") }}{% if unread_count %}<span class="unread">{{ unread_count if unread_count<100 else "99+" }}</span>{% endif %}</a>{% endif %}<button id="theme" type="button" class="icon-button" aria-label="Change appearance">◐</button></div></header>
 <main>
 {% for msg in get_flashed_messages() %}<p class="message" role="status">{{ msg }}</p>{% endfor %}
 {% if page in ['login','activate'] %}
@@ -30,25 +33,44 @@
 </form>
 <p class="center"><a href="{{ url_for('activate' if page=='login' else 'sign_in') }}">{{ 'Have an activation code?' if page=='login' else 'Already activated? Sign in' }}</a></p>
 </section>
+{% elif page=='teacher_home' %}
+<div class="eyebrow">TEACHER WORKSPACE</div><h1>Hi, {{ g.user.name }}.</h1><p>Your classroom at a glance.</p>
+<section class="panel dashboard-hero"><div><small>Active or invited students</small><h1>{{ people_count }}</h1><a class="button-link" href="{{ url_for('people') }}">Manage people ›</a></div>{{ glyph("people") }}</section>
+<div class="dashboard-grid">
+<a class="panel quick-card" href="{{ url_for('learning.index') }}">{{ glyph("learn") }}<strong>Courses</strong><small>Lessons & flashcards</small></a>
+<a class="panel quick-card" href="{{ url_for('learning.assessments') }}">{{ glyph("test") }}<strong>Assessments</strong><small>Tests & assignments</small></a>
+<a class="panel quick-card" href="{{ url_for('people') }}">{{ glyph("people") }}<strong>People</strong><small>Accounts & activity</small></a>
+{% if g.user.owner %}<a class="panel quick-card" href="{{ url_for('learning.reward_admin') }}">{{ glyph("shop") }}<strong>Rewards</strong><small>Items & XP purchases</small></a>{% endif %}
+</div>
 {% elif page=='teacher' %}
-<div class="eyebrow">TEACHER WORKSPACE</div><h1>Hi, {{ g.user.name }}.</h1><p>Manage your learners and account access.</p>
+<div class="eyebrow">TEACHER WORKSPACE</div><h1>People</h1><p>Manage your learners and account access.</p>
 {% if code %}
 <section class="panel invite" aria-live="polite"><h2>Code for {{ target_name }}</h2><p>Copy now and share privately. Valid for 24 hours; only usable once.</p><output id="activation-code">{{ code }}</output><button type="button" id="copy-code">Copy code</button><small id="copy-status" role="status"></small></section>
 {% endif %}
-<a class="panel tile-link" href="{{ url_for('learning.index') }}"><span class="level-icon">学</span><span><strong>Courses &amp; flashcards</strong><small>Manage learning content</small></span><span class="arrow">›</span></a>
-<a class="panel tile-link" href="{{ url_for('learning.assessments') }}"><span class="level-icon">✓</span><span><strong>Tests &amp; assignments</strong><small>Author, schedule and review</small></span><span class="arrow">›</span></a>{% if g.user.owner %}<a class="panel tile-link" href="{{ url_for('learning.reward_admin') }}"><span class="level-icon">✦</span><span>Reward management</span><span class="arrow">›</span></a>{% endif %}<section class="panel"><h2>Add a person</h2><form method="post" action="{{ url_for('create_person') }}" class="stack">{{ csrf() }}<input type="hidden" name="person_token" value="{{ person_token }}"><label>Display name<input name="name" required maxlength="80" placeholder="Test Student"></label><label>Role<select name="role"><option value="student">Student</option>{% if g.user.owner %}<option value="teacher">Teacher</option>{% endif %}</select></label><label class="check"><input type="checkbox" name="confirm_same_name" value="1">A different person with the same name (only if necessary)</label><button class="primary">Create &amp; generate code</button></form></section>
+<details class="panel" {% if not users %}open{% endif %}><summary>Add a person</summary><form method="post" action="{{ url_for('create_person') }}" class="stack">{{ csrf() }}<input type="hidden" name="person_token" value="{{ person_token }}"><label>Display name<input name="name" required maxlength="80" placeholder="Test Student"></label><label>Role<select name="role"><option value="student">Student</option>{% if g.user.owner %}<option value="teacher">Teacher</option>{% endif %}</select></label><label class="check"><input type="checkbox" name="confirm_same_name" value="1">A different person with the same name (only if necessary)</label><button class="primary">Create &amp; generate code</button></form></details>
 <section><h2>People <small>{{ users|length }}</small></h2>
-{% for u in users %}
+{% for u in users if not u.archived %}
 <article class="panel person"><div class="person-head"><div><strong>{{ u.name }}</strong><p>{{ u.role|capitalize }} · ID #{{ u.id }} · {{ ('@' ~ u.username) if u.username else ('Code expired' if u.expires_at and u.expires_at<=now else 'Awaiting activation') }}</p></div><span class="status">{{ 'Archived' if u.archived else ('Active' if u.username else 'Pending') }}</span></div>
 {% if not u.username and not u.archived %}<form method="post" action="{{ url_for('regenerate',uid=u.id) }}">{{ csrf() }}<button>Generate new code</button></form>{% endif %}
 {% if not u.archived and u.password_status=='pending' %}<p>Password change requested</p><div class="actions">{% for decision in ['approve','deny'] %}<form method="post" action="{{ url_for('decide_password',uid=u.id,decision=decision) }}">{{ csrf() }}<button class="{{ 'primary' if decision=='approve' else '' }}">{{ decision|capitalize }}</button></form>{% endfor %}</div>{% elif u.password_status=='approved' %}<small>{{ 'Password change approved' if u.approved_at>now-86400 else 'Approval expired' }}</small>{% endif %}
 {% if u.role=='student' %}<a class="button-link" href="{{ url_for('learning.activity',student_id=u.id) }}">Learning activity</a><form method="post" action="{{ url_for('archive_student',uid=u.id,action='restore' if u.archived else 'archive') }}" data-confirm="{{ 'Restore this student?' if u.archived else 'Archive this student? Access will be disabled; their records are preserved.' }}">{{ csrf() }}<button>{{ 'Restore student' if u.archived else 'Archive student' }}</button></form>{% endif %}</article>{% else %}<p>No people added. Create the test student to begin.</p>{% endfor %}
 </section>
+{% if users|selectattr('archived')|list %}<details class="panel"><summary>Archived students</summary>{% for u in users if u.archived %}<div class="enroll-row"><span>{{ u.name }}<small>ID #{{ u.id }} · {{ ('@' ~ u.username) if u.username else 'Not activated' }}</small></span><form method="post" action="{{ url_for('archive_student',uid=u.id,action='restore') }}">{{ csrf() }}<button>Restore</button></form></div>{% endfor %}</details>{% endif %}
 {% elif page=='student' %}
 <div class="eyebrow">STUDENT WORKSPACE</div><h1>こんにちは、{{ g.user.name }}。</h1><p>Welcome to JustLearn.</p>
-<section class="panel"><h2>Needs your attention</h2>{% for n in notices if n.priority<2 %}<a class="tile-link compact" href="{{ n.url }}"><span class="level-icon">✓</span><span><strong>{{ n.title }}</strong><small>{{ n.detail }}</small></span><span class="arrow">›</span></a>{% else %}<p>No pending tests or assignments.</p>{% endfor %}<a class="button-link" href="{{ url_for('learning.assessments') }}">Tests &amp; assignments ›</a></section>
-<section class="panel"><h2>Reminders</h2>{% for n in notices if n.priority==2 %}<p><a href="{{ n.url }}">{{ n.title }}</a> · {{ n.detail }}</p>{% endfor %}<div class="actions"><a class="button-link" href="{{ url_for('learning.review') }}">Daily review</a><a class="button-link" href="{{ url_for('learning.notifications') }}">Notifications ({{ notices|selectattr('unread')|list|length }} new)</a></div></section><a class="panel tile-link" href="{{ url_for('learning.avatar_profile',student_id=g.user.id) }}"><span class="level-icon">☺</span><span>My chibi</span><span class="arrow">›</span></a><a class="panel tile-link" href="{{ url_for('learning.shop') }}"><span class="level-icon">✦</span><span>Chibi shop &amp; XP wallet</span><span class="arrow">›</span></a><a class="panel tile-link" href="{{ url_for('learning.leaderboard') }}"><span class="level-icon">★</span><span>Streak &amp; leaderboard</span><span class="arrow">›</span></a>
+<section class="panel"><h2>Needs your attention</h2>{% for n in notices if n.priority<2 %}<a class="tile-link compact" href="{{ n.url }}">{{ glyph("test" if n.priority==0 else "tasks") }}<span><strong>{{ n.title }}</strong><small>{{ n.detail }}</small></span><span class="arrow">›</span></a>{% else %}<p>No pending tests or assignments.</p>{% endfor %}<a class="button-link" href="{{ url_for('learning.assessments') }}">Tests &amp; assignments ›</a></section>
+<section class="panel"><h2>Reminders</h2>{% for n in notices if n.priority==2 %}<p><a href="{{ n.url }}">{{ n.title }}</a> · {{ n.detail }}</p>{% endfor %}<div class="actions"><a class="button-link" href="{{ url_for('learning.review') }}">Daily review</a><a class="button-link" href="{{ url_for('learning.notifications') }}">Notifications ({{ notices|selectattr('unread')|list|length }} new)</a></div></section><a class="panel tile-link" href="{{ url_for('learning.avatar_profile',student_id=g.user.id) }}">{{ glyph("me") }}<span>My chibi</span><span class="arrow">›</span></a><a class="panel tile-link" href="{{ url_for('learning.shop') }}">{{ glyph("shop") }}<span>Chibi shop &amp; XP wallet</span><span class="arrow">›</span></a><a class="panel tile-link" href="{{ url_for('learning.leaderboard') }}">{{ glyph("trophy") }}<span>Streak &amp; leaderboard</span><span class="arrow">›</span></a>
 <section class="panel"><h2>Your courses</h2><p>Browse your assigned lessons and flashcards.</p><a class="button-link" href="{{ url_for('learning.index') }}">Learn ›</a></section>
+{% elif page=='me' %}
+<div class="eyebrow">YOUR SPACE</div><h1>{{ g.user.name }}</h1><p>@{{ g.user.username }}</p>
+<div class="dashboard-grid">
+<a class="panel quick-card" href="{{ url_for('learning.avatar_profile',student_id=g.user.id) }}">{{ glyph("me") }}<strong>My chibi</strong></a>
+<a class="panel quick-card" href="{{ url_for('learning.shop') }}">{{ glyph("shop") }}<strong>Shop & wallet</strong></a>
+<a class="panel quick-card" href="{{ url_for('learning.leaderboard') }}">{{ glyph("trophy") }}<strong>Rank & streaks</strong></a>
+<a class="panel quick-card" href="{{ url_for('learning.review') }}">{{ glyph("review") }}<strong>Level settings</strong></a>
+</div>
+<a class="panel tile-link" href="{{ url_for('account') }}">{{ glyph("settings") }}<span>Account & security</span><span class="arrow">›</span></a>
+<form method="post" action="{{ url_for('logout') }}">{{ csrf() }}<button>Sign out</button></form>
 {% elif page=='rewards' %}{% include 'rewards.html' %}
 {% elif page=='notifications' %}
 <h1>Notifications</h1><form method="post" action="{{ url_for('learning.read_notifications') }}">{{ csrf() }}<button name="key" value="all">Mark all read</button></form>
@@ -66,8 +88,20 @@
 {% elif pw_request and pw_request.status=='pending' %}<p>Waiting for teacher approval.</p>
 {% else %}<p>Ask your teacher for permission before changing your password.</p><form action="{{ url_for('password_request') }}" method="post">{{ csrf() }}<button class="primary">Request permission</button></form>{% endif %}
 </section>
+<form method="post" action="{{ url_for('logout') }}">{{ csrf() }}<button>Sign out</button></form>
 {% endif %}
 </main>
-{% if g.user %}<nav class="dock" aria-label="Main navigation"><a href="{{ url_for('home') }}" {% if page in ['student','teacher'] %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 3 21 11V21H15V15H9V21H3Z"/></svg>Home</a><a href="{{ url_for('learning.index') }}" {% if page=='learning' %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5Q8 3 12 7Q16 3 21 5V20Q16 18 12 22Q8 18 3 20Z M12 7V22"/></svg>{{ 'Courses' if g.user.role=='teacher' else 'Learn' }}</a>{% if g.user.role=='student' %}<a href="{{ url_for('learning.review') }}" {% if page=='practice' %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24"><path d="M20 8A8 8 0 1 0 20 16M20 3V8H15"/></svg>Review</a>{% endif %}<a href="{{ url_for('account') }}" {% if page=='account' %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21V19a8 8 0 0 1 16 0v2"/></svg>Account</a><form method="post" action="{{ url_for('logout') }}">{{ csrf() }}<button class="nav-button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3H4V21H10M9 12H21M17 8 21 12 17 16"/></svg>Sign out</button></form></nav>{% endif %}
+{% if g.user %}<nav class="dock" aria-label="Main navigation">
+<a href="{{ url_for('home') }}" {% if page in ['student','teacher_home'] %}aria-current="page"{% endif %}>{{ glyph("home") }}Home</a>
+<a href="{{ url_for('learning.index') }}" {% if page=='learning' or (page=='practice' and view=='session') %}aria-current="page"{% endif %}>{{ glyph("learn") }}{{ 'Courses' if g.user.role=='teacher' else 'Learn' }}</a>
+{% if g.user.role=='student' %}
+<a href="{{ url_for('learning.assessments',tab='tests') }}" {% if page=='assessment' and request.args.get('tab','tests')!='tasks' and view!='assignment' %}aria-current="page"{% endif %}>{{ glyph("test") }}Tests</a>
+<a href="{{ url_for('learning.assessments',tab='tasks') }}" {% if page=='assessment' and (request.args.get('tab')=='tasks' or view=='assignment') %}aria-current="page"{% endif %}>{{ glyph("tasks") }}Tasks</a>
+<a href="{{ url_for('me') }}" {% if page in ['me','account','rewards'] or (page=='practice' and view=='leaderboard') %}aria-current="page"{% endif %}>{{ glyph("me") }}Me</a>
+{% else %}
+<a href="{{ url_for('learning.assessments') }}" {% if page=='assessment' %}aria-current="page"{% endif %}>{{ glyph("test") }}Tests</a>
+<a href="{{ url_for('people') }}" {% if page=='teacher' %}aria-current="page"{% endif %}>{{ glyph("people") }}People</a>
+<a href="{{ url_for('account') }}" {% if page=='account' %}aria-current="page"{% endif %}>{{ glyph("settings") }}Account</a>
+{% endif %}</nav>{% endif %}
 <div id="loading" class="loading" hidden role="status" aria-label="Loading"><div class="orbit"><canvas id="back-trail" width="280" height="230"></canvas><img src="{{ url_for('static',filename='logo.svg') }}" alt=""><canvas id="front-trail" width="280" height="230"></canvas></div><strong>JustLearn</strong></div>
 </body></html>

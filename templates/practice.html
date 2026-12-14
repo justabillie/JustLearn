@@ -25,6 +25,6 @@
 {% if streak %}<section class="panel"><h2>{{ level }} · {{ streak.current }} day streak</h2><p>Longest: {{ streak.best }} · Active revision days: {{ streak.days }}</p></section>{% endif %}
 {% for u in rows %}<a class="panel tile-link compact" href="{{ url_for('learning.avatar_profile',student_id=u.id) }}"><span class="level-icon">{{ loop.index }}</span><span><strong>{{ u.name }}{% if u.id==g.user.id %} (You){% endif %}</strong></span><span class="arrow">{{ u.xp }} XP</span></a>{% else %}<p>No ranking available.</p>{% endfor %}
 {% elif view=='activity' %}
-<a href="{{ url_for('home') }}">‹ Students</a><h1>{{ student.name }}</h1><p>ID #{{ student.id }} · Learning history</p>
+<a href="{{ url_for('people') }}">‹ Students</a><h1>{{ student.name }}</h1><p>ID #{{ student.id }} · Learning history</p>
 {% for s in rows %}<article class="panel"><h2>{{ s.level }} · {{ 'Revision' if s.kind=='revision' else s.deck_title }}</h2><p>{{ timestamp(s.started_at) }} · {{ 'Finished ' ~ timestamp(s.completed_at) if s.completed_at else 'In progress' }}</p><p>{{ s.answered }}/{{ s.total }} answered · {{ s.known }} memorized</p>{% for b in breakdown if b.id==s.id %}<small>{{ b.title }} · {{ b.answered }}/{{ b.total }}</small><br>{% endfor %}</article>{% else %}<p>No learning activity yet.</p>{% endfor %}
 {% endif %}

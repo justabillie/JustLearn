@@ -94,7 +94,7 @@ def register_practice(bp,db,require,deck):
         if s["kind"]=="study" and answered and not con.execute("""SELECT 1 FROM cards ca WHERE ca.deck_id=? AND NOT EXISTS
           (SELECT 1 FROM card_progress cp WHERE cp.student_id=? AND cp.card_id=ca.id)""",(s["deck_id"],uid())).fetchone():
             con.execute("INSERT OR IGNORE INTO studied_decks VALUES(?,?,?)",(uid(),s["deck_id"],now()))
-        if s["kind"]=="revision" and answered==total and total>0:
+        if s["kind"]=="revision" and s["day"]==today() and answered==total and total>0:
             award(s["level"],"daily_revision",s["level"]+":"+s["day"],20)
     def create_session(level,did,kind,filter,day,rows):
         con=db()

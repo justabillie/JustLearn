@@ -203,8 +203,32 @@ def create_app(config=None):
         if not g.user:
             return redirect(url_for("sign_in"))
         if g.user["role"]=="teacher":
-            return dashboard()
+            return render_template("app.html",page="teacher_home",people_count=db().execute("SELECT COUNT(*) FROM users u WHERE u.role='student' AND (?=1 OR u.created_by=?) AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id)",(g.user["owner"],g.user["id"])).fetchone()[0])
         return render_template("app.html",page="student",notices=build_notices(db(),g.user["id"]))
+
+    @app.get("/people")
+    @require("teacher")
+    def people():
+        return dashboard()
+
+    @app.get("/me")
+    @require("student")
+    def me():
+        return render_template("app.html",page="me")
+
+    @app.context_processor
+    def navigation_context():
+        user=getattr(g,"user",None)
+        if user and user["role"]=="student":
+            notices=build_notices(db(),user["id"])
+            return {"unread_count":sum(n["unread"] for n in notices)}
+        return {"unread_count":0}
+
+    @app.get("/service-worker.js")
+    def service_worker():
+        response=app.send_static_file("sw.js")
+        response.headers["Service-Worker-Allowed"]="/"
+        return response
 
     @app.route("/login",methods=["GET","POST"])
     def sign_in():
@@ -292,14 +316,14 @@ def create_app(config=None):
         if prior:
             con.rollback()
             flash("This account was already created. Use Generate new code if needed.")
-            return redirect(url_for("home"))
+            return redirect(url_for("people"))
         duplicate=con.execute("""SELECT id FROM users WHERE role=? AND lower(trim(name))=lower(?)
             AND (?=1 OR created_by=?) AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=users.id) LIMIT 1""",
             (role,name,g.user["owner"],g.user["id"])).fetchone()
         if duplicate and request.form.get("confirm_same_name")!="1":
             con.rollback()
             flash("A person with this display name already exists. Use the existing account, or explicitly confirm that this is a different person.")
-            return redirect(url_for("home"))
+            return redirect(url_for("people"))
         uid=con.execute("INSERT INTO users(name,role,created_by,created_at) VALUES(?,?,?,?)",
                         (name,role,g.user["id"],now())).lastrowid
         con.execute("INSERT INTO person_submissions VALUES(?,?,?)",(g.user["id"],token,uid))
@@ -339,7 +363,7 @@ def create_app(config=None):
             con.execute("DELETE FROM archived_students WHERE user_id=?",(uid,))
         audit("student_"+action,uid)
         con.commit()
-        return redirect(url_for("home"))
+        return redirect(url_for("people"))
 
     @app.get("/account")
     @require()
@@ -380,7 +404,7 @@ def create_app(config=None):
         if result.rowcount:
             audit("password_"+decision,uid)
         con.commit()
-        return redirect(url_for("home"))
+        return redirect(url_for("people"))
 
     @app.post("/account/change")
     @require()

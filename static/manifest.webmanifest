@@ -1,0 +1,17 @@
+{
+  "name": "JustLearn",
+  "short_name": "JustLearn",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#edf3f8",
+  "theme_color": "#286aa5",
+  "icons": [
+    {
+      "src": "app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # JustLearn 学
 
-Phase 2 — course management and generic flashcard authoring. **Not production-ready.** No real student records should be entered until security and deployment acceptance are complete.
+Integrated local development build — authentication, courses, practice, assessments, rewards, avatar shop and notifications. **Not production-ready.** No real student records should be entered until security and deployment acceptance are complete.
 
 ## Run locally (Python 3.11+)
     python3 -m venv .venv
@@ -34,3 +34,6 @@ After additive init-db, open Tests & assignments. Teachers can author 2–6 opti
 
 ## Rewards, avatars and notifications
 Run init-db to seed the shop. Available XP is lifetime earned XP minus immutable purchase records; spending never changes the leaderboard. Items have procedural 3D thumbnails, modular chibi try-on, inventory and equip controls. 7-day public rotation pass expires server-side; renewal is allowed after expiry. Shop preview is freely rotatable. Preset greetings and show-off animations are available to peers sharing an enrolled level, with a one-per-hour recipient limit. Owner can adjust prices and visibility. The built-in geometry renderer is a functional prototype, not a final artist-authored or rigged chibi asset set. In-app notifications and home tasks are computed from test/assignment/review state; no background push delivery. Prices, XP rules, privacy scope, Myanmar timezone and cooldown are provisional defaults.
+
+## Integrated build notes
+After pulling, stop the old process, activate your virtual environment, install requirements, and run flask --app app init-db before starting. No database reset is needed. Teacher Home has separate People management; account creation uses idempotent form tokens and duplicate-name confirmation. Archive the duplicate account only after checking its ID, username and activity. Student Home surfaces urgent tasks and notifications; navigation uses Home/Learn/Tests/Tasks/Me. Manifest and network-only service worker provide basic PWA groundwork; actual installability and iOS/Android physical testing remain unverified. Authenticated pages are not cached. Tailored SVG icons and procedural 3D avatars are implemented; final generated brand asset integration and visual acceptance remain outstanding. Do not deploy until HTTPS, persistent database, stable secret, backups, push delivery and production security have been addressed.

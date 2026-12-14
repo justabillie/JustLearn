@@ -14,7 +14,7 @@
 <label>Course title<input name="title" value="Minna no Nihongo" maxlength="120" required></label>
 <label>Level<select name="level">{% for level in ['N5','N4','N3','N2'] %}<option>{{ level }}</option>{% endfor %}</select></label>
 <label>Number of lesson slots<input name="lesson_count" type="number" min="1" max="100" value="25" required></label><button class="primary">Create course</button></form></details>{% endif %}
-{% for c in courses %}<a class="panel tile-link" href="{{ url_for('learning.course_detail',cid=c.id) }}"><span class="level-icon">{{ c.level }}</span><span><strong>{{ c.title }}</strong><small>{{ ('Published' if c.published else 'Draft') if teacher else 'Japanese course' }}</small></span><span class="arrow">›</span></a>{% else %}<p>No courses available yet.</p>{% endfor %}
+{% if not teacher %}<a class="panel tile-link" href="{{ url_for('learning.review') }}">{{ glyph("review") }}<span><strong>Daily revision</strong><small>Practice your studied sets</small></span><span class="arrow">›</span></a>{% endif %}{% for c in courses %}<a class="panel tile-link" href="{{ url_for('learning.course_detail',cid=c.id) }}"><span class="level-icon">{{ c.level }}</span><span><strong>{{ c.title }}</strong><small>{{ ('Published' if c.published else 'Draft') if teacher else 'Japanese course' }}</small></span><span class="arrow">›</span></a>{% else %}<p>No courses available yet.</p>{% endfor %}
 {% elif view=='course' %}
 <a href="{{ url_for('learning.index') }}">‹ Courses</a><div class="eyebrow">{{ course.level }}</div><h1>{{ course.title }}</h1>
 {% if teacher %}
