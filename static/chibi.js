@@ -90,21 +90,21 @@ function model(eq,anim="",time=0,active=false){
  parts=[];const ap=eq.appearance||{};skin=SKIN[ap.skin]||SKIN.fair;skinShade=tint(skin,.87);hair=HAIR[ap.hair_color]||HAIR.navy;hairLight=tint(hair,1.17);const height=Math.max(.8,Math.min(1.2,Number(ap.height||100)/100)),width=Math.max(.8,Math.min(1.2,Number(ap.body||100)/100));parent=S(1,height,1);let t=reduced?0:time;let pose=active?Math.min(1,t/.25,Math.max(0,(3.8-t)/.35)):0;let wave=anim==="wave"?pose:0,bow=anim==="bow"?pose*Math.sin(Math.min(t/2.5,1)*Math.PI):0,dance=anim==="dance"?pose:0;
  let jump=dance*.15*Math.abs(Math.sin(t*5)),sway=dance*.14*Math.sin(t*4),breath=reduced?0:.012*Math.sin(t*2.1);let turn=anim==="dance"?dance*.20*Math.sin(t*3):0;
  group(chain(T(0,jump,0),RZ(sway),RY(turn)),()=>{
- group(S(width,1,width),()=>{for(const s of [-1,1]){let step=dance*.20*Math.sin(t*5+s);group(chain(T(s*.25,.76,0),RZ(step)),()=>{ball("#536783",0,-.24,0,.22,.32,.22);ball("#ecedf0",0,-.47,.005,.19,.10,.18);box(shoe,0,-.60,.10,.26,.17,.31,0,0,0,.50);box("#90a7c0",0,-.69,.11,.265,.035,.31)})}
+ group(S(width,1,width),()=>{for(const s of [-1,1]){let step=dance*.20*Math.sin(t*5+s);group(chain(T(s*.28,.69,0),RZ(step)),()=>{ball("#536783",0,-.20,0,.23,.29,.23);ball("#ecedf0",0,-.47,.005,.19,.10,.18);box(shoe,0,-.60,.10,.26,.17,.31,0,0,0,.50);box("#90a7c0",0,-.69,.11,.265,.035,.31)})}
  });
  group(chain(T(0,.95,0),RX(bow*.45),T(0,-.95,0)),()=>{
  group(S(width*(ap.gender==="masculine"?1.07:ap.gender==="feminine"?.94:1),1,width),()=>{
- torso(eq.Outfit);let left=-.14+dance*.75*Math.sin(t*4),right=.14+wave*1.95+dance*.85*Math.sin(t*4+.9);
+ torso(eq.Outfit);let left=-.30+dance*.75*Math.sin(t*4),right=.30+wave*1.95+dance*.85*Math.sin(t*4+.9);
  arm(-1,eq.Outfit,left, -.12-dance*.25, false);
  arm(1,eq.Outfit,right,.12+wave*(.55+.38*Math.sin(t*9)),eq.Prop||false);
  });
  group(chain(T(0,breath,0),RZ(wave*.075*Math.sin(t*3))),()=>{
  ball(skin,0,1.96,0,.19,.25,.19);
- ball(skin,0,2.72,.08,.91,.86,.80,0,0,0,.20);
+ ball(skin,0,2.72,.08,.95,.87,.83,0,0,0,.20);
  for(const s of [-1,1]){ball(skin,s*.87,2.65,.035,.17,.23,.14);ball(skinShade,s*.91,2.65,.13,.075,.12,.05)}
  styleHair(ap.hair||"side");
  let blink=!reduced&&Math.abs((t%5.4)-5.14)<.105;let ey=blink?.038:(ap.gender==="feminine"?.255:ap.gender==="masculine"?.218:.237);
- for(const s of [-1,1]){let x=s*.34;ball("#513c42",x,2.75,.755,.236,ey+.023,.095,s*.035);ball("#fffaf5",x,2.725,.790,.211,ey,.086,s*.035);if(!blink){ball("#557aa2",x,2.72,.852,.143,.196,.065);ball("#263850",x,2.73,.902,.095,.15,.036);ball("#ffffff",x-.044,2.80,.935,.049,.062,.022);ball("#dbe9f4",x+.055,2.66,.933,.021,.026,.011)}ball("#cf8e8b",s*.54,2.43,.70,.133,.055,.035);ball(hair,x,3.045,.72,.17,.035,.042,s*-.08)}
+ for(const s of [-1,1]){let x=s*.34;ball("#6b5051",x,2.75,.755,.205,ey+.015,.070,s*.035);ball("#fffaf5",x,2.725,.790,.185,ey,.070,s*.035);if(!blink){ball("#557aa2",x,2.72,.852,.135,.183,.041);ball("#263850",x,2.73,.888,.087,.139,.024);ball("#ffffff",x-.044,2.80,.935,.049,.062,.022);ball("#dbe9f4",x+.055,2.66,.933,.021,.026,.011)}ball("#cf8e8b",s*.54,2.43,.70,.133,.055,.035);ball(hair,x,3.045,.72,.17,.035,.042,s*-.08)}
  ball(skinShade,0,2.52,.87,.085,.064,.067);
  // tiny curved smiling mouth
  for(let i=0;i<9;i++){let x=(i-4)*.022;ball("#9d5b65",x,2.365+.035*(x/.09)**2,.785,.017,.018,.025)}
@@ -114,32 +114,47 @@ function model(eq,anim="",time=0,active=false){
  });return parts
 }
 function standalone(id,cat){parts=[];parent=I();if(cat==="Headwear")headwear(id);else if(cat==="Face")facewear(id);else if(cat==="Outfit"){torso(id);arm(-1,id,-.1,0,false);arm(1,id,.1,0,false)}else if(cat==="Prop")prop(id,1,true);else if(cat==="Animation"){if(id==="wave"){ball(skin,0,0,.0,.24,.35,.13);for(let i=0;i<4;i++)ball(skin,-.19+i*.125,.32,.0,.07,.24-(i===3?.05:0),.08);ball(skin,-.27,.04,0,.10,.23,.09,-.5)}else{spark(id==="bow"?"#88b9e2":"#f3c567",0,0,0,.65,.65,.7);spark("#e8d8ae",.66,.48,.04,.17,.17,.2)}}else{ball("#77b2e0",0,0,0,.54,.54,.54,0,0,0,.8);group(RX(.65),()=>ring("#366ea9",0,0,0,.72,.72,.72));spark("#f8d47f",.57,.35,.34,.18,.18,.2)}return parts}
-function draw(canvas,arr,yaw,pitch,center,extent,shadow=false){
+function fitParts(arr,yaw,pitch,aspect){
+ let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;const rot=chain(RX(pitch),RY(yaw));
+ for(const o of arr){const m=mul(rot,o.m),rx=Math.abs(m[0])+Math.abs(m[4])+Math.abs(m[8]),ry=Math.abs(m[1])+Math.abs(m[5])+Math.abs(m[9]);x0=Math.min(x0,m[12]-rx);x1=Math.max(x1,m[12]+rx);y0=Math.min(y0,m[13]-ry);y1=Math.max(y1,m[13]+ry)}
+ return {center:(y0+y1)/2,extent:Math.max((y1-y0)/2,Math.max(Math.abs(x0),Math.abs(x1))/aspect)*1.16};
+}
+function draw(canvas,arr,yaw,pitch,center,extent,shadow=false,fit=false){
  let w=canvas.width,h=canvas.height;if(surface.width!==w||surface.height!==h){surface.width=w;surface.height=h}gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(p);
  const aspect=w/h;
- const view=chain(S(1/(extent*aspect),1/extent,-.09),RX(pitch),RY(yaw),T(0,-center,0));
+ const fitted=fit?fitParts(arr,yaw,pitch,aspect):null;const view=fitted?chain(S(1/(fitted.extent*aspect),1/fitted.extent,-.09),T(0,-fitted.center,0),RX(pitch),RY(yaw)):chain(S(1/(extent*aspect),1/extent,-.09),RX(pitch),RY(yaw),T(0,-center,0));
  gl.uniformMatrix4fv(loc.uView,false,new Float32Array(view));gl.uniformMatrix4fv(loc.uNormalView,false,new Float32Array(chain(RX(pitch),RY(yaw))));
  for(const o of arr){gl.bindBuffer(gl.ARRAY_BUFFER,o.geo.buf);gl.enableVertexAttribArray(loc.aPos);gl.vertexAttribPointer(loc.aPos,3,gl.FLOAT,false,24,0);gl.enableVertexAttribArray(loc.aNormal);gl.vertexAttribPointer(loc.aNormal,3,gl.FLOAT,false,24,12);gl.uniformMatrix4fv(loc.uModel,false,new Float32Array(o.m));gl.uniform3fv(loc.uInvScale,o.inv);gl.uniform3fv(loc.uColor,o.color);gl.uniform1f(loc.uShine,o.shine);gl.drawArrays(gl.TRIANGLES,0,o.geo.count)}
  const c=canvas.getContext("2d");c.clearRect(0,0,w,h);if(shadow){c.save();c.translate(w/2,h*.935);c.scale(1,.20);let grad=c.createRadialGradient(0,0,0,0,0,w*.25);grad.addColorStop(0,"rgba(36,60,87,.27)");grad.addColorStop(1,"rgba(36,60,87,0)");c.fillStyle=grad;c.fillRect(-w*.25,-w*.25,w*.5,w*.5);c.restore()}c.drawImage(surface,0,0);canvas.dataset.renderState="ready"
 }
 for(const canvas of document.querySelectorAll(".item-thumb")){
  let id=canvas.dataset.item,cat=canvas.dataset.category;let center=cat==="Headwear"?3.45:cat==="Face"?2.75:cat==="Outfit"?1.34:cat==="Prop"? .14:0;let extent=cat==="Headwear"?1.42:cat==="Face"?.94:cat==="Outfit"?1.10:cat==="Prop"?.80:1.0;
- draw(canvas,standalone(id,cat),cat==="Face"?.06:.28,.10,center,extent)
+ if(cat==="Animation"){
+   draw(canvas,model({},id,1.0,true),.10,.02,2.1,3.05,true);
+   if(!reduced&&"IntersectionObserver" in window){let raf=0,last=0,visible=false,start=0;const tick=t=>{if(!visible)return;if(t-last>105){last=t;draw(canvas,model({},id,((t-start)/1000)%3.8,true),.10,.02,2.1,3.05,true)}raf=requestAnimationFrame(tick)};new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;cancelAnimationFrame(raf);if(visible){start=performance.now();raf=requestAnimationFrame(tick)}}).observe(canvas)}
+ }else draw(canvas,standalone(id,cat),cat==="Face"?.06:.28,.10,center,extent,false,true)
 }
 for(const canvas of document.querySelectorAll(".hair-thumb")){draw(canvas,model({appearance:{hair:canvas.dataset.hair}}),.16,.04,2.94,1.22,false)}
 for(const canvas of document.querySelectorAll(".chibi-view")){
  let initial={};try{initial=JSON.parse(canvas.dataset.equipped||"{}")}catch{}
- let eq={...initial},yaw=.10,pitch=.055,anim=canvas.dataset.animation||"",start=performance.now(),raf=0,drag=false,lx=0,ly=0,visible=true,showOriginal=false,prev=0;
+ let eq={...initial},selected=new Map(),yaw=.10,pitch=.055,anim=canvas.dataset.animation||"",start=performance.now(),raf=0,drag=false,lx=0,ly=0,visible=true,showOriginal=false,prev=0;
  const canRotate=canvas.dataset.rotate==="1",preview=canvas.dataset.preview==="1",portrait=canvas.dataset.portrait==="1";
- function render(t=performance.now()){let sec=(t-start)/1000;let run=!!anim&&sec<3.8;const current=showOriginal?initial:eq;const h=Number(current.appearance?.height||100)/100;draw(canvas,model(current,run?anim:"",sec,run),yaw,pitch,(portrait?2.54:2.08)*h,portrait?1.55:2.65,!portrait)}
+ function render(t=performance.now()){let sec=(t-start)/1000;let run=!!anim&&sec<3.8;const current=showOriginal?initial:eq;const h=Number(current.appearance?.height||100)/100;draw(canvas,model(current,run?anim:"",sec,run),yaw,pitch,(portrait?2.54:2.08)*h,portrait?1.55:3.05*h,!portrait,!portrait&&!run)}
  function loop(t){if(visible&&t-prev>38){render(t);prev=t}if(visible&&!reduced&&anim&&(t-start)<3900)raf=requestAnimationFrame(loop);else raf=0}
  function update(){cancelAnimationFrame(raf);render();if(!reduced&&visible&&anim)raf=requestAnimationFrame(loop)}
  if(canRotate){canvas.classList.add("rotatable");canvas.addEventListener("pointerdown",e=>{drag=true;lx=e.clientX;ly=e.clientY;canvas.setPointerCapture(e.pointerId)});canvas.addEventListener("pointermove",e=>{if(!drag)return;yaw+=(e.clientX-lx)*.014;pitch=Math.max(-.32,Math.min(.32,pitch+(e.clientY-ly)*.007));lx=e.clientX;ly=e.clientY;render()});for(const e of ["pointerup","pointercancel"])canvas.addEventListener(e,()=>drag=false);canvas.tabIndex=0;canvas.addEventListener("keydown",e=>{if(["ArrowLeft","ArrowRight"].includes(e.key)){e.preventDefault();yaw+=e.key==="ArrowLeft"?-.25:.25;render()}})}
  const form=document.getElementById("appearance-form");
  if(form){let pending=0;const apply=()=>{const fd=new FormData(form);eq.appearance={gender:fd.get("gender"),skin:fd.get("skin"),hair:fd.get("hair"),hair_color:fd.get("hair_color"),height:Number(fd.get("height")),body:Number(fd.get("body"))};for(const key of ["height","body"])document.getElementById(key+"-value").textContent=eq.appearance[key]+"%";cancelAnimationFrame(pending);pending=requestAnimationFrame(update)};form.addEventListener("input",apply);document.getElementById("appearance-reset")?.addEventListener("click",()=>{form.reset();apply()})}
  if(preview){
- for(const button of document.querySelectorAll(".item-preview"))button.addEventListener("click",()=>{let cat=button.dataset.category;showOriginal=false;anim=cat==="Animation"?button.dataset.item:"";start=performance.now();if(!["Animation","Access"].includes(cat))eq[cat]=button.dataset.item;document.querySelectorAll(".shop-item").forEach(el=>el.classList.toggle("is-selected",el.dataset.id===button.dataset.item));const title=document.getElementById("preview-label");if(title)title.textContent="Trying on · "+button.dataset.name;const compare=document.getElementById("compare-avatar");if(compare)compare.textContent="Show current look";update();});
- document.getElementById("reset-avatar")?.addEventListener("click",()=>{eq={...initial};showOriginal=false;anim="";yaw=.10;pitch=.055;document.querySelectorAll(".shop-item").forEach(e=>e.classList.remove("is-selected"));document.getElementById("preview-label").textContent="Your current look";document.getElementById("compare-avatar").textContent="Show current look";update()});
+ for(const button of document.querySelectorAll(".item-preview"))button.addEventListener("click",()=>{
+ const cat=button.dataset.category,id=button.dataset.item;showOriginal=false;const repeat=selected.get(cat)===id;start=performance.now();
+ if(repeat){selected.delete(cat);if(cat==="Animation")anim="";else if(cat!=="Access")delete eq[cat]}
+ else {selected.set(cat,id);if(cat==="Animation")anim=id;else if(cat!=="Access"){eq[cat]=id;anim=""}else{anim="";yaw+=.6}}
+ for(const b of document.querySelectorAll(".item-preview")){const active=selected.get(b.dataset.category)===b.dataset.item;b.setAttribute("aria-pressed",String(active));b.closest(".shop-item")?.classList.toggle("is-selected",active)}
+ const title=document.getElementById("preview-label");if(title)title.textContent=repeat?"Removed from preview":"Trying on · "+button.dataset.name;
+ const compare=document.getElementById("compare-avatar");if(compare)compare.textContent="Compare";update()
+ });
+ document.getElementById("reset-avatar")?.addEventListener("click",()=>{eq={...initial};selected.clear();document.querySelectorAll(".item-preview").forEach(b=>b.setAttribute("aria-pressed","false"));showOriginal=false;anim="";yaw=.10;pitch=.055;document.querySelectorAll(".shop-item").forEach(e=>e.classList.remove("is-selected"));document.getElementById("preview-label").textContent="Your current look";document.getElementById("compare-avatar").textContent="Show current look";update()});
  document.getElementById("compare-avatar")?.addEventListener("click",e=>{showOriginal=!showOriginal;e.currentTarget.textContent=showOriginal?"Show try-on":"Show current look";update()});
  }
  canvas.closest(".avatar-panel")?.querySelector("[data-replay]")?.addEventListener("click",()=>{anim=canvas.dataset.animation||eq.Animation||"wave";start=performance.now();update()});

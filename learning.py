@@ -148,6 +148,38 @@ def register_learning(app, db, require):
         db().commit()
         return redirect(url_for("learning.course_detail",cid=cid))
 
+    @bp.route("/courses/<int:cid>/delete",methods=["GET","POST"])
+    @require("teacher")
+    def delete_course(cid):
+        con=db()
+        if request.method=="POST": con.execute("BEGIN IMMEDIATE")
+        c=course(cid,True)
+        # A course with learner history must stay available for historical records.
+        historical=bool(con.execute("""SELECT 1 FROM practice_sessions s JOIN decks d ON d.id=s.deck_id JOIN lessons l ON l.id=d.lesson_id WHERE l.course_id=?
+          UNION ALL SELECT 1 FROM practice_items i JOIN decks d ON d.id=i.deck_id JOIN lessons l ON l.id=d.lesson_id WHERE l.course_id=?
+          UNION ALL SELECT 1 FROM card_progress p JOIN cards a ON a.id=p.card_id JOIN decks d ON d.id=a.deck_id JOIN lessons l ON l.id=d.lesson_id WHERE l.course_id=?
+          UNION ALL SELECT 1 FROM studied_decks s JOIN decks d ON d.id=s.deck_id JOIN lessons l ON l.id=d.lesson_id WHERE l.course_id=?
+          UNION ALL SELECT 1 FROM attempts a JOIN exams e ON e.id=a.exam_id WHERE e.course_id=?
+          UNION ALL SELECT 1 FROM submissions s JOIN assignments a ON a.id=s.assignment_id WHERE a.course_id=? LIMIT 1""",(cid,)*6).fetchone())
+        if request.method=="GET": return page("delete_course",course=c,historical=historical)
+        if request.form.get("confirm")!="1": abort(400)
+        if historical:
+            con.rollback();flash("This course has student records. Unpublish it to retain history.");return redirect(url_for("learning.course_detail",cid=cid))
+        for table in ("questions","exam_policy","exam_categories"):
+            key="exam_id"
+            con.execute("DELETE FROM "+table+" WHERE "+key+" IN (SELECT id FROM exams WHERE course_id=?)",(cid,))
+        con.execute("DELETE FROM assignment_categories WHERE assignment_id IN (SELECT id FROM assignments WHERE course_id=?)",(cid,))
+        con.execute("DELETE FROM course_progression WHERE course_id=? OR next_id=?",(cid,cid))
+        for table in ("exams","assignments","enrollments"):
+            con.execute("DELETE FROM "+table+" WHERE course_id=?",(cid,))
+        con.execute("DELETE FROM cards WHERE deck_id IN (SELECT d.id FROM decks d JOIN lessons l ON l.id=d.lesson_id WHERE l.course_id=?)",(cid,))
+        con.execute("DELETE FROM decks WHERE lesson_id IN (SELECT id FROM lessons WHERE course_id=?)",(cid,))
+        con.execute("DELETE FROM category_rules WHERE lesson_id IN (SELECT id FROM lessons WHERE course_id=?)",(cid,))
+        con.execute("DELETE FROM lessons WHERE course_id=?",(cid,))
+        con.execute("DELETE FROM courses WHERE id=?",(cid,))
+        con.commit();flash("Course deleted.")
+        return redirect(url_for("learning.index"))
+
     @bp.post("/courses/<int:cid>/enroll")
     @require("teacher")
     def enroll(cid):

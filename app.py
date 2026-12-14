@@ -195,6 +195,11 @@ def create_app(config=None):
             abort(403)
         return target
 
+    def person_avatar(student_id):
+        eq={r["category"]:r["item_id"] for r in db().execute("SELECT category,item_id FROM avatar_equipped WHERE student_id=?",(student_id,))}
+        eq["appearance"]=appearance_for(db(),student_id)
+        return eq
+
     def dashboard(code=None, target_name=None):
         rows = db().execute("""SELECT u.id,u.name,u.role,u.username,i.expires_at,i.used_at,
                                p.status AS password_status,p.approved_at, EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id) AS archived
@@ -203,7 +208,7 @@ def create_app(config=None):
                                WHERE u.owner=0 AND (?=1 OR (u.created_by=? AND u.role='student'))
                                ORDER BY u.id DESC""",(g.user["owner"],g.user["id"])).fetchall()
         return render_template("app.html", page="teacher", users=rows, code=code,
-                               target_name=target_name, now=now(), person_token=secrets.token_urlsafe(24))
+                               target_name=target_name, now=now(), person_token=secrets.token_urlsafe(24), avatars={u["id"]:person_avatar(u["id"]) for u in rows if u["role"]=="student"})
 
     @app.get("/")
     def home():
@@ -246,6 +251,26 @@ def create_app(config=None):
     @require("teacher")
     def people():
         return dashboard()
+
+    @app.get("/people/<int:uid>")
+    @require("teacher")
+    def person_profile(uid):
+        u=manageable(uid)
+        con=db()
+        archived=bool(con.execute("SELECT 1 FROM archived_students WHERE user_id=?",(uid,)).fetchone())
+        password=con.execute("SELECT * FROM password_requests WHERE user_id=?",(uid,)).fetchone()
+        if u["role"]=="student":
+            courses=con.execute("SELECT c.* FROM courses c JOIN enrollments e ON e.course_id=c.id WHERE e.student_id=? ORDER BY c.level DESC,c.id",(uid,)).fetchall()
+            results=con.execute("""SELECT a.number,a.correct_count,a.total,a.passed,e.title FROM attempts a JOIN exams e ON e.id=a.exam_id WHERE a.student_id=? AND a.submitted IS NOT NULL ORDER BY a.started DESC LIMIT 20""",(uid,)).fetchall()
+            tasks=con.execute("""SELECT s.status,s.feedback,a.title FROM submissions s JOIN assignments a ON a.id=s.assignment_id WHERE s.student_id=? ORDER BY s.submitted DESC LIMIT 20""",(uid,)).fetchall()
+            stats=con.execute("SELECT COUNT(*) total,COALESCE(SUM(known),0) known FROM card_progress WHERE student_id=?",(uid,)).fetchone()
+            xp=con.execute("SELECT COALESCE(SUM(amount),0) FROM learning_xp WHERE student_id=?",(uid,)).fetchone()[0]
+            pupils=[]
+        else:
+            courses=con.execute("SELECT * FROM courses WHERE teacher_id=? ORDER BY level DESC,id",(uid,)).fetchall()
+            pupils=con.execute("SELECT id,name,username FROM users WHERE role='student' AND created_by=? ORDER BY name",(uid,)).fetchall()
+            results=[];tasks=[];stats=None;xp=0
+        return render_template("app.html",page="person_profile",person=u,archived=archived,password_request=password,profile_avatar=person_avatar(uid) if u["role"]=="student" else {},courses=courses,results=results,tasks=tasks,stats=stats,xp=xp,pupils=pupils)
 
     @app.get("/me")
     @require("student")
@@ -393,7 +418,7 @@ def create_app(config=None):
         con=db()
         con.execute("BEGIN IMMEDIATE")
         target=manageable(uid)
-        if target["role"]!="student" or action not in ("archive","restore"):
+        if (target["role"]!="student" and not g.user["owner"]) or action not in ("archive","restore"):
             abort(403)
         if action=="archive":
             con.execute("INSERT OR IGNORE INTO archived_students VALUES(?,?)",(uid,now()))
@@ -402,7 +427,7 @@ def create_app(config=None):
             con.execute("UPDATE password_requests SET status='denied',approved_at=NULL WHERE user_id=?",(uid,))
         else:
             con.execute("DELETE FROM archived_students WHERE user_id=?",(uid,))
-        audit("student_"+action,uid)
+        audit(target["role"]+"_"+action,uid)
         con.commit()
         return redirect(url_for("people"))
 

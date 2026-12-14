@@ -82,4 +82,22 @@ document.querySelectorAll(".category-chip").forEach(b=>b.addEventListener("click
 const clock=document.getElementById("exam-clock");if(clock){const end=Number(clock.dataset.deadline),start=Number(clock.dataset.serverNow),base=performance.now();let expired=false;function tick(){const left=Math.max(0,Math.ceil(end-start-(performance.now()-base)/1000));clock.textContent="Time left: "+Math.floor(left/60)+":"+String(left%60).padStart(2,"0");if(left===0&&!expired){expired=true;document.getElementById("exam-form").requestSubmit()}}tick();setInterval(tick,250)}
 if("serviceWorker" in navigator&&window.isSecureContext)navigator.serviceWorker.register("/service-worker.js").catch(()=>{});
 
-for(const b of document.querySelectorAll("[data-back]"))b.addEventListener("click",e=>{if(document.referrer){try{const prev=new URL(document.referrer);if(prev.origin===location.origin&&prev.pathname!==location.pathname){e.preventDefault();window.history.back()}}catch{}}});
+
+/* Parent routes, rather than an unreliable POST/redirect browser history. */
+for(const b of document.querySelectorAll("[data-back]")){
+ const parent=[...document.querySelectorAll("main a")].find(a=>a.classList.contains("parent-link")||a.textContent.trim().startsWith("‹"));
+ if(parent)b.href=parent.href;
+ else {const body=document.body;const path=location.pathname;
+ if(body.classList.contains("view-shop")||body.classList.contains("view-customize")){const chibi=[...document.querySelectorAll(".dock a")].find(a=>a.textContent.trim()==="Chibi");if(chibi)b.href=chibi.href}
+ else if(body.classList.contains("view-result")||body.classList.contains("view-take")){const link=document.querySelector('main a[href*="/exams/"]');b.href=link?.href||"/learn/assessments"}
+ else if(path.startsWith("/learn/"))b.href="/learn/";
+ }
+}
+for(const b of document.querySelectorAll("[data-open-details]"))b.addEventListener("click",()=>{const d=document.getElementById(b.dataset.openDetails);if(d){d.open=true;d.querySelector("input:not([type=hidden])")?.focus()}});
+let personRole="student";
+function filterPeople(){const q=(document.getElementById("people-search")?.value||"").trim().toLowerCase(),status=document.getElementById("people-status")?.value||"all";let count=0;for(const r of document.querySelectorAll(".directory-row")){const show=r.dataset.role===personRole&&(status==="all"||r.dataset.status===status)&&r.dataset.search.includes(q);r.hidden=!show;if(show)count++}const empty=document.getElementById("people-empty");if(empty)empty.hidden=count>0}
+document.querySelectorAll("[data-person-role]").forEach(b=>b.addEventListener("click",()=>{personRole=b.dataset.personRole;document.querySelectorAll("[data-person-role]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));filterPeople()}));
+document.getElementById("people-search")?.addEventListener("input",filterPeople);document.getElementById("people-status")?.addEventListener("change",filterPeople);
+document.addEventListener("click",e=>{for(const d of document.querySelectorAll(".overflow-menu[open]"))if(!d.contains(e.target))d.open=false});
+const category=document.getElementById("shop-category"),ownedOnly=document.getElementById("shop-owned");function filterShop(){let count=0;for(const item of document.querySelectorAll(".shop-item")){const show=(!category||category.value==="All"||item.dataset.category===category.value)&&(!ownedOnly?.checked||item.dataset.owned==="1");item.hidden=!show;if(show)count++}const empty=document.getElementById("empty-shop");if(empty)empty.hidden=!!count;const countLabel=document.getElementById("collection-count");if(countLabel)countLabel.textContent=count+" items"}
+category?.addEventListener("change",filterShop);ownedOnly?.addEventListener("change",filterShop);
