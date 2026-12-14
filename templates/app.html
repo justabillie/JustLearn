@@ -14,7 +14,7 @@
 </head>
 <body class="page-{{ page }}{% if view is defined %} view-{{ view }}{% endif %}{% if g.user %} signed-in role-{{ g.user.role }}{% endif %}">
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{ session.csrf }}">{% endmacro %}
-{% macro glyph(name) %}{% if name in ['home','tasks','test','bell','review','trophy','shop','me','learn','people','settings','streak'] %}<span class="glyph brand-glyph glyph-{{ name }}" aria-hidden="true"></span>{% else %}<svg class="glyph" viewBox="0 0 48 48" aria-hidden="true"><use href="{{ url_for('static',filename='icons.svg') }}#{{ name }}"></use></svg>{% endif %}{% endmacro %}
+{% macro glyph(name) %}{% if name in ['home','tasks','test','bell','trophy','shop','me','streak'] %}<span class="glyph brand-glyph glyph-{{ name }}" aria-hidden="true"></span>{% else %}<svg class="glyph" viewBox="0 0 48 48" aria-hidden="true"><use href="{{ url_for('static',filename='icons.svg') }}#{{ name }}"></use></svg>{% endif %}{% endmacro %}
 <header class="top"><a class="brand" href="{{ url_for('home') }}"><img src="{{ url_for('static',filename='brand-mark.webp') }}" alt=""><span>Just<span class="accent">Learn</span></span></a><div class="header-tools">{% if g.user and g.user.role=="student" %}<a class="icon-button bell" href="{{ url_for('learning.notifications') }}" aria-label="Notifications, {{ unread_count }} unread">{{ glyph("bell") }}{% if unread_count %}<span class="unread">{{ unread_count if unread_count<100 else "99+" }}</span>{% endif %}</a>{% endif %}<button id="theme" type="button" class="icon-button" aria-label="Change appearance">◐</button></div></header>
 <main>
 {% for msg in get_flashed_messages() %}<p class="message" role="status">{{ msg }}</p>{% endfor %}
