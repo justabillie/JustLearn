@@ -11,7 +11,7 @@ import hmac
 from learning import SCHEMA as LEARNING_SCHEMA, register_learning
 from practice import SCHEMA as PRACTICE_SCHEMA
 from assessment import SCHEMA as ASSESSMENT_SCHEMA
-from rewards import SCHEMA as REWARD_SCHEMA, seed as seed_rewards, appearance_for, saved_avatar, avatar_expiry, badges_for
+from rewards import SCHEMA as REWARD_SCHEMA, seed as seed_rewards, appearance_for, saved_avatar, avatar_expiry, badges_for, spent_xp
 from notices import build_notices
 
 import click
@@ -234,7 +234,7 @@ def create_app(config=None):
         if rev:
             target,done=con.execute("SELECT COUNT(*),COALESCE(SUM(answer IN (0,1)),0) FROM practice_items WHERE session_id=?",(rev["id"],)).fetchone()
         earned=con.execute("SELECT COALESCE(SUM(amount),0) FROM learning_xp WHERE student_id=?",(uid,)).fetchone()[0]
-        spent=con.execute("SELECT COALESCE(SUM(amount),0) FROM xp_spending WHERE student_id=?",(uid,)).fetchone()[0]
+        spent=spent_xp(con,uid)
         days={r[0].split(":")[-1] for r in con.execute("SELECT source_id FROM learning_xp WHERE student_id=? AND level=? AND source='daily_revision'",(uid,level))}
         day=date.fromisoformat(today())
         if day.isoformat() not in days: day-=timedelta(days=1)

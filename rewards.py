@@ -79,15 +79,34 @@ def appearance_for(con,student_id):
     details=con.execute("SELECT eye_color,eye_shape,face,basic_outfit FROM avatar_details WHERE student_id=?",(student_id,)).fetchone()
     return {**(dict(row) if row else DEFAULT_APPEARANCE),**(dict(details) if details else DETAIL_DEFAULTS)}
 
+# Age is elapsed time, not login count. Care gives a bounded developmental boost.
 PET_LEVELS=(0,15,40,80,140)
+GROWTH_DAYS=(0,3,10,21,45)
+GROWTH_NAMES=("Baby","Juvenile","Young","Adult","Mature")
+PET_CATEGORIES=("Pet","Food","PetGear","Animation","Effect","Access")
+STARTER_IDS=("pet_kitten","pet_corgi","pet_bunny")
+def pet_growth(acquired,affection,at=None):
+    at=int(time.time()) if at is None else at
+    age=max(0,(at-acquired)//86400) if acquired>0 else 0
+    developmental_age=age+min(14,max(0,affection)//15)
+    stage=sum(developmental_age>=n for n in GROWTH_DAYS)-1
+    # Care alone cannot skip all chronological development.
+    stage=min(stage,1+sum(age>=n for n in GROWTH_DAYS[2:]))
+    return dict(age_days=age,growth=stage,stage=GROWTH_NAMES[stage])
+def spent_xp(con,student_id):
+    # Retired human cosmetics are credited back without deleting purchase history.
+    return con.execute("""SELECT COALESCE(SUM(s.amount),0) FROM xp_spending s
+        JOIN reward_catalog r ON r.id=s.item_id WHERE s.student_id=?
+        AND r.category IN ('Pet','Food','PetGear','Animation','Effect','Access')""",(student_id,)).fetchone()[0]
 FOOD_POINTS={"pet_biscuit":5,"star_fruit":12,"fish_snack":8,"berry_treat":10}
 def pet_level(points):
     return sum(points>=n for n in PET_LEVELS)
 def saved_avatar(con,student_id):
     eq={r["category"]:r["item_id"] for r in con.execute("SELECT category,item_id FROM avatar_equipped WHERE student_id=?",(student_id,))}
-    eq["appearance"]=appearance_for(con,student_id)
-    eq["pets"]=[dict(id=p["item_id"],level=pet_level(p["affection"]),gear=p["gear_id"])
-        for p in con.execute("""SELECT d.item_id,d.gear_id,COALESCE(p.affection,0) affection
+    eq={k:v for k,v in eq.items() if k in ("Animation","Effect")}
+    eq["pet_only"]=True
+    eq["pets"]=[dict(id=p["item_id"],level=pet_level(p["affection"]),gear=p["gear_id"],**pet_growth(p["acquired"],p["affection"]))
+        for p in con.execute("""SELECT d.item_id,d.gear_id,i.acquired,COALESCE(p.affection,0) affection
           FROM pet_display d JOIN reward_inventory i ON i.student_id=d.student_id AND i.item_id=d.item_id
           LEFT JOIN pet_progress p ON p.student_id=d.student_id AND p.item_id=d.item_id
           WHERE d.student_id=? AND d.shown=1 ORDER BY i.acquired,d.item_id""",(student_id,))]
@@ -134,6 +153,14 @@ CATALOG=[
 ("pet_halo","Pet halo","PetGear",200,"A golden floating ring"),
 ("pet_corgi","Toast corgi","Pet",450,"A cheerful little dog"),
 ("pet_fox","Snow fox","Pet",650,"A curious silver fox"),
+("pet_puppy","Honey puppy","Pet",380,"A floppy-eared golden puppy"),
+("pet_panda","Bamboo panda","Pet",550,"A gentle round panda"),
+("pet_hamster","Peanut hamster","Pet",300,"A tiny curious hamster"),
+("pet_penguin","Pebble penguin","Pet",500,"A waddling little penguin"),
+("pet_redpanda","Maple red panda","Pet",720,"A fluffy red panda"),
+("pet_turtle","Fern turtle","Pet",480,"A little green turtle"),
+("pet_otter","Pudding otter","Pet",620,"A playful river otter"),
+("pet_fawn","Dewdrop fawn","Pet",680,"A shy spotted fawn"),
 ("fish_snack","Fish snack","Food",35,"Eight affection points"),
 ("berry_treat","Berry treat","Food",45,"Ten affection points"),
 ("pet_scarf","Tiny explorer scarf","PetGear",160,"A soft teal scarf"),
@@ -162,7 +189,7 @@ def register_rewards(bp,db,require):
     def wallet(student):
         con=db()
         earned=con.execute("SELECT COALESCE(SUM(amount),0) FROM learning_xp WHERE student_id=?",(student,)).fetchone()[0]
-        spent=con.execute("SELECT COALESCE(SUM(amount),0) FROM xp_spending WHERE student_id=?",(student,)).fetchone()[0]
+        spent=spent_xp(con,student)
         return dict(earned=earned,spent=spent,available=earned-spent)
     def avatar(student):
         con=db()
@@ -180,28 +207,22 @@ def register_rewards(bp,db,require):
     @bp.route("/avatar/customize",methods=["GET","POST"])
     @require("student")
     def customize_avatar():
-        con=db()
-        if request.method=="POST":
-            gender=request.form.get("gender")
-            skin=request.form.get("skin")
-            hair=request.form.get("hair")
-            color=request.form.get("hair_color")
-            height=request.form.get("height",type=int)
-            body=request.form.get("body",type=int)
-            if gender not in ("neutral","feminine","masculine") or skin not in SKINS or hair not in HAIR_STYLES or color not in HAIR_COLORS or height is None or body is None or not 80<=height<=120 or not 80<=body<=120:
-                abort(400)
-            con.execute("""INSERT INTO avatar_appearance(student_id,gender,skin,hair,hair_color,height,body)
-                VALUES(?,?,?,?,?,?,?) ON CONFLICT(student_id) DO UPDATE SET gender=excluded.gender,skin=excluded.skin,hair=excluded.hair,hair_color=excluded.hair_color,height=excluded.height,body=excluded.body""",(uid(),gender,skin,hair,color,height,body))
-            previous=appearance_for(con,uid())
-            details={key:request.form.get(key,previous[key]) for key in DETAIL_DEFAULTS}
-            if any(details[key] not in allowed for key,allowed in (("eye_color",EYE_COLORS),("eye_shape",EYE_SHAPES),("face",FACES),("basic_outfit",BASIC_OUTFITS))): abort(400)
-            con.execute("""INSERT INTO avatar_details VALUES(?,?,?,?,?) ON CONFLICT(student_id) DO UPDATE SET
-              eye_color=excluded.eye_color,eye_shape=excluded.eye_shape,face=excluded.face,basic_outfit=excluded.basic_outfit""",
-              (uid(),details["eye_color"],details["eye_shape"],details["face"],details["basic_outfit"]))
-            con.commit()
-            return redirect(url_for("learning.customize_avatar"))
-        eq,expiry=avatar(uid())
-        return page("customize",equipped=eq,appearance=eq["appearance"],skins=SKINS,hair_colors=HAIR_COLORS,hair_styles=HAIR_STYLES,eye_colors=EYE_COLORS,eye_shapes=EYE_SHAPES,faces=FACES,basic_outfits=BASIC_OUTFITS,expiry=expiry,now=now())
+        # Keep the old URL as a safe redirect; legacy appearance data is retained.
+        return redirect(url_for("learning.pets"))
+
+    @bp.post("/pets/adopt/<item_id>")
+    @require("student")
+    def adopt_pet(item_id):
+        if item_id not in STARTER_IDS: abort(404)
+        con=db();con.execute("BEGIN IMMEDIATE")
+        if con.execute("""SELECT 1 FROM reward_inventory i JOIN reward_catalog r ON r.id=i.item_id
+          WHERE i.student_id=? AND r.category='Pet'""",(uid(),)).fetchone():
+            con.rollback();flash("You already have a companion.");return redirect(url_for("learning.pets"))
+        con.execute("INSERT INTO reward_inventory VALUES(?,?,?)",(uid(),item_id,now()))
+        con.execute("INSERT INTO pet_progress VALUES(?,?,0)",(uid(),item_id))
+        con.execute("INSERT INTO pet_display(student_id,item_id) VALUES(?,?)",(uid(),item_id))
+        con.commit();flash("Welcome your new companion!")
+        return redirect(url_for("learning.pets"))
 
     @bp.get("/inventory")
     @require("student")
@@ -212,7 +233,7 @@ def register_rewards(bp,db,require):
     @require("student")
     def pets():
         con=db();eq,expiry=avatar(uid())
-        companions=[dict(p,level=pet_level(p["affection"])) for p in con.execute("""SELECT r.*,COALESCE(p.affection,0) affection,d.shown,d.gear_id
+        companions=[dict(p,level=pet_level(p["affection"]),**pet_growth(p["acquired"],p["affection"])) for p in con.execute("""SELECT r.*,i.acquired,COALESCE(p.affection,0) affection,d.shown,d.gear_id
           FROM reward_inventory i JOIN reward_catalog r ON r.id=i.item_id
           JOIN pet_display d ON d.student_id=i.student_id AND d.item_id=i.item_id
           LEFT JOIN pet_progress p ON p.student_id=i.student_id AND p.item_id=i.item_id
@@ -226,9 +247,9 @@ def register_rewards(bp,db,require):
         target=next((p for p in companions if p["id"]==fed),None)
         # A resting pet may be fed without changing its saved public visibility.
         if target and not target["shown"]:
-            eq["pets"].append(dict(id=target["id"],level=target["level"],gear=target["gear_id"]))
+            eq["pets"].append(dict(id=target["id"],level=target["level"],gear=target["gear_id"],growth=target["growth"],age_days=target["age_days"],stage=target["stage"]))
         return page("pets",equipped=eq,expiry=expiry,now=now(),companions=companions,food=food,gear=gear,
-                    fed=fed if any(p["id"]==fed for p in companions) else "",fed_food=fed_food)
+                    fed=fed if any(p["id"]==fed for p in companions) else "",fed_food=fed_food,starters=[r for r in con.execute("SELECT * FROM reward_catalog WHERE category='Pet' ORDER BY name") if r["id"] in STARTER_IDS])
 
     @bp.post("/pets/<pet_id>/gear")
     @require("student")
@@ -269,7 +290,7 @@ def register_rewards(bp,db,require):
           COALESCE((SELECT quantity FROM pet_food f WHERE f.student_id=? AND f.item_id=r.id),0) quantity
           FROM reward_catalog r ORDER BY category,price,id""",(uid(),uid())).fetchall()
         eq,expiry=avatar(uid())
-        items=[i for i in items if ((i["owned"] or i["quantity"] or (i["category"]=="Access" and expiry>now())) if owned_only else i["active"])]
+        items=[i for i in items if i["category"] in PET_CATEGORIES and ((i["owned"] or i["quantity"] or (i["category"]=="Access" and expiry>now())) if owned_only else i["active"])]
         return page("shop",items=items,wallet=wallet(uid()),equipped=eq,expiry=expiry,now=now(),owned_only=owned_only)
 
     @bp.post("/shop/<item_id>/buy")
@@ -277,7 +298,7 @@ def register_rewards(bp,db,require):
     def buy(item_id):
         con=db();con.execute("BEGIN IMMEDIATE")
         item=con.execute("SELECT * FROM reward_catalog WHERE id=? AND active=1",(item_id,)).fetchone()
-        if not item:abort(404)
+        if not item or item["category"] not in PET_CATEGORIES:abort(404)
         owned=con.execute("SELECT 1 FROM reward_inventory WHERE student_id=? AND item_id=?",(uid(),item_id)).fetchone()
         if item["category"]=="Access":
             # A live access pass must expire before a new pass can be bought; refresh cannot double-charge.
@@ -308,7 +329,7 @@ def register_rewards(bp,db,require):
     def equip(item_id):
         con=db();item=con.execute("""SELECT r.* FROM reward_catalog r JOIN reward_inventory i ON i.item_id=r.id
           WHERE i.student_id=? AND r.id=?""",(uid(),item_id)).fetchone()
-        if not item:abort(403)
+        if not item or item["category"] not in PET_CATEGORIES:abort(403)
         if item["category"]=="Pet":
             con.execute("UPDATE pet_display SET shown=? WHERE student_id=? AND item_id=?",(int(request.form.get("action")!="remove"),uid(),item_id))
         elif item["category"]=="PetGear":
@@ -370,13 +391,14 @@ def register_rewards(bp,db,require):
     @require("teacher")
     def reward_admin():
         if not g.user["owner"]:abort(403)
-        return page("admin",equipped={"appearance":DEFAULT_APPEARANCE},items=db().execute("SELECT * FROM reward_catalog ORDER BY category,price").fetchall(),
+        return page("admin",equipped={"pet_only":True,"pets":[]},items=[i for i in db().execute("SELECT * FROM reward_catalog ORDER BY category,price") if i["category"] in PET_CATEGORIES],
                     spending=db().execute("""SELECT s.*,u.name,r.name item FROM xp_spending s JOIN users u ON u.id=s.student_id JOIN reward_catalog r ON r.id=s.item_id ORDER BY spent DESC LIMIT 100""").fetchall())
 
     @bp.post("/reward-admin/<item_id>")
     @require("teacher")
     def update_item(item_id):
         if not g.user["owner"]:abort(403)
+        if not db().execute("SELECT 1 FROM reward_catalog WHERE id=? AND category IN ('Pet','Food','PetGear','Animation','Effect','Access')",(item_id,)).fetchone(): abort(404)
         price=request.form.get("price",type=int)
         if price is None or not 0<=price<=100000:abort(400)
         db().execute("UPDATE reward_catalog SET price=?,active=? WHERE id=?",(price,int(request.form.get("active")=="1"),item_id));db().commit()
