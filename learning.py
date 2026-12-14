@@ -18,6 +18,11 @@ CREATE TABLE IF NOT EXISTS enrollments (
  course_id INTEGER REFERENCES courses(id), student_id INTEGER REFERENCES users(id),
  PRIMARY KEY(course_id,student_id)
 );
+CREATE TABLE IF NOT EXISTS category_rules (
+ lesson_id INTEGER PRIMARY KEY REFERENCES lessons(id),
+ kind TEXT NOT NULL CHECK(kind IN ('flashcards','tests','assignments')),
+ revision INTEGER NOT NULL CHECK(revision IN (0,1))
+);
 CREATE TABLE IF NOT EXISTS decks (
  id INTEGER PRIMARY KEY, lesson_id INTEGER NOT NULL REFERENCES lessons(id),
  title TEXT NOT NULL, category TEXT NOT NULL,
@@ -107,8 +112,8 @@ def register_learning(app, db, require):
             title=value("title",120)
             level=value("level",2)
             if level not in ("N5","N4","N3","N2"): raise ValueError("Invalid level.")
-            count=int(request.form.get("lesson_count","25"))
-            if not 1<=count<=100: raise ValueError("Choose 1–100 lessons.")
+            count=int(request.form.get("lesson_count","0"))
+            if not 0<=count<=100: raise ValueError("Choose 0–100 categories.")
         except ValueError as e:
             flash(str(e)); return redirect(url_for("learning.index"))
         con=db()
@@ -122,7 +127,7 @@ def register_learning(app, db, require):
     @require()
     def course_detail(cid):
         c=course(cid)
-        lessons=db().execute("SELECT * FROM lessons WHERE course_id=? ORDER BY position",(cid,)).fetchall()
+        lessons=db().execute("SELECT l.*,COALESCE(r.kind,'flashcards') AS kind,COALESCE(r.revision,1) AS revision FROM lessons l LEFT JOIN category_rules r ON r.lesson_id=l.id WHERE l.course_id=? ORDER BY l.position",(cid,)).fetchall()
         students=[]
         if g.user["role"]=="teacher":
             students=db().execute("""SELECT u.id,u.name,u.username,EXISTS(SELECT 1 FROM enrollments
@@ -166,8 +171,30 @@ def register_learning(app, db, require):
             flash(str(e)); return redirect(url_for("learning.course_detail",cid=cid))
         con=db(); con.execute("BEGIN IMMEDIATE")
         n=con.execute("SELECT COALESCE(MAX(position),0)+1 FROM lessons WHERE course_id=?",(cid,)).fetchone()[0]
-        con.execute("INSERT INTO lessons(course_id,position,title) VALUES(?,?,?)",(cid,n,title)); con.commit()
+        kind=request.form.get("kind","flashcards")
+        if kind not in ("flashcards","tests","assignments"): abort(400)
+        lid=con.execute("INSERT INTO lessons(course_id,position,title) VALUES(?,?,?)",(cid,n,title)).lastrowid
+        con.execute("INSERT INTO category_rules VALUES(?,?,?)",(lid,kind,int(kind=="flashcards" and request.form.get("revision","1")=="1")))
+        con.commit()
         return redirect(url_for("learning.course_detail",cid=cid))
+
+    @bp.post("/lessons/<int:lid>/move")
+    @require("teacher")
+    def move_category(lid):
+        l,c=lesson(lid,True)
+        con=db();con.execute("BEGIN IMMEDIATE")
+        direction=request.form.get("direction")
+        if direction not in ("up","down"): abort(400)
+        rows=con.execute("SELECT id,position FROM lessons WHERE course_id=? ORDER BY position",(c["id"],)).fetchall()
+        idx=next(i for i,r in enumerate(rows) if r["id"]==lid)
+        j=idx+(-1 if direction=="up" else 1)
+        if 0<=j<len(rows):
+            other=rows[j];tmp=max(r["position"] for r in rows)+1
+            con.execute("UPDATE lessons SET position=? WHERE id=?",(tmp,lid))
+            con.execute("UPDATE lessons SET position=? WHERE id=?",(l["position"],other["id"]))
+            con.execute("UPDATE lessons SET position=? WHERE id=?",(other["position"],lid))
+        con.commit()
+        return redirect(url_for("learning.course_detail",cid=c["id"]))
 
     @bp.get("/lessons/<int:lid>")
     @require()
@@ -176,7 +203,9 @@ def register_learning(app, db, require):
         rows=db().execute("""SELECT d.*,(SELECT COUNT(*) FROM cards WHERE deck_id=d.id) AS card_count
             FROM decks d WHERE lesson_id=? AND (?=1 OR published=1) ORDER BY id""",
             (lid,int(g.user["role"]=="teacher"))).fetchall()
-        return page("lesson",lesson=l,course=c,decks=rows)
+        rule=db().execute("SELECT * FROM category_rules WHERE lesson_id=?",(lid,)).fetchone()
+        kind=rule["kind"] if rule else "flashcards"
+        return page("lesson",lesson=l,course=c,decks=rows,category_kind=kind,revision=rule["revision"] if rule else 1)
 
     @bp.post("/lessons/<int:lid>/edit")
     @require("teacher")
@@ -185,13 +214,21 @@ def register_learning(app, db, require):
         try: title=value("title",120)
         except ValueError as e:
             flash(str(e)); return redirect(url_for("learning.lesson_detail",lid=lid))
-        db().execute("UPDATE lessons SET title=? WHERE id=?",(title,lid)); db().commit()
+        con=db()
+        con.execute("UPDATE lessons SET title=? WHERE id=?",(title,lid))
+        old=con.execute("SELECT kind FROM category_rules WHERE lesson_id=?",(lid,)).fetchone()
+        kind=old["kind"] if old else "flashcards"
+        if "revision" in request.form:
+            con.execute("INSERT INTO category_rules VALUES(?,?,?) ON CONFLICT(lesson_id) DO UPDATE SET revision=excluded.revision",(lid,kind,int(kind=="flashcards" and request.form.get("revision")=="1")))
+        con.commit()
         return redirect(url_for("learning.lesson_detail",lid=lid))
 
     @bp.post("/lessons/<int:lid>/decks")
     @require("teacher")
     def add_deck(lid):
         lesson(lid,True)
+        rule=db().execute("SELECT kind FROM category_rules WHERE lesson_id=?",(lid,)).fetchone()
+        if rule and rule["kind"]!="flashcards": abort(400)
         try: title=value("title",120); category=value("category",60)
         except ValueError as e:
             flash(str(e)); return redirect(url_for("learning.lesson_detail",lid=lid))

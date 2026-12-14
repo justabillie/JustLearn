@@ -19,15 +19,15 @@ def build_notices(con,student):
       WHERE e.student_id=? AND c.published=1 AND a.published=1 AND NOT EXISTS
       (SELECT 1 FROM submissions s WHERE s.student_id=? AND s.assignment_id=a.id AND s.status IN ('pending','accepted')) ORDER BY a.due""",(student,student)):
         add("assignment:"+str(a["id"])+":"+str(a["due"]),a["title"],a["level"]+" · "+("Due "+timestamp(a["due"]) if a["due"] else "Assignment pending"),url_for("learning.assignment_detail",aid=a["id"]),1)
-    for s in con.execute("""SELECT DISTINCT c.level FROM studied_decks sd JOIN decks d ON d.id=sd.deck_id JOIN lessons l ON l.id=d.lesson_id
+    for s in con.execute("""SELECT DISTINCT c.level,l.id AS category_id,l.title AS category_title FROM studied_decks sd JOIN decks d ON d.id=sd.deck_id JOIN lessons l ON l.id=d.lesson_id
       JOIN courses c ON c.id=l.course_id JOIN enrollments e ON e.course_id=c.id AND e.student_id=sd.student_id
-      WHERE sd.student_id=? AND d.published=1 AND c.published=1""",(student,)):
+      WHERE sd.student_id=? AND d.published=1 AND c.published=1 AND COALESCE((SELECT revision FROM category_rules WHERE lesson_id=l.id),1)=1""",(student,)):
         level=s["level"]
         if con.execute("SELECT 1 FROM practice_sessions WHERE student_id=? AND level=? AND day=? AND kind='revision' AND completed_at IS NOT NULL",(student,level,day)).fetchone():continue
         pref=con.execute("SELECT * FROM level_preferences WHERE student_id=? AND level=?",(student,level)).fetchone()
         if pref and not pref["reminder"]:continue
         reminder_time=pref["reminder_time"] if pref else "08:00"
-        add("revision:"+level+":"+day,level+" daily revision","Due today · Reminder "+reminder_time,url_for("learning.review"),2)
+        add("revision:"+level+":"+str(s["category_id"])+":"+day,level+" · "+s["category_title"]+" revision","Due today · Reminder "+reminder_time,url_for("learning.review"),2)
     for r in con.execute("""SELECT g.*,u.name,r.name item FROM greetings g JOIN users u ON u.id=g.sender JOIN reward_catalog r ON r.id=g.item_id
       WHERE g.recipient=? ORDER BY g.created DESC LIMIT 100""",(student,)):
         add("greet:"+str(r["id"]),r["name"]+" sent a greeting",r["item"]+" · "+timestamp(r["created"]),url_for("learning.greeting",gid=r["id"]),3)

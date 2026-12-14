@@ -49,3 +49,6 @@ Run init-db after pulling. People > Delete account (or Archived students > Delet
 
 ## Mobile navigation and shop update
 Sticky header with back fallback, student tabs Home/Learn/Tasks/Chibi/Me, sticky mobile fitting room without automatic scroll jumps, scoped teacher access to student avatars and visual catalog previews. Character art remains procedural until rigged modular assets are provided.
+
+## Flexible course structure
+New courses start empty; add named categories for flashcards, tests or assignments. Existing lessons remain accessible and can be renamed/reordered. Category daily revision rules control inclusion in the level review pool. Run init-db after pulling. Existing uncategorized tests remain under all course assessments.

@@ -221,7 +221,7 @@ def create_app(config=None):
             JOIN enrollments e ON e.course_id=c.id AND e.student_id=s.student_id WHERE s.student_id=? AND c.level=? AND c.published=1 AND d.published=1""",(uid,level)).fetchone()[0]
         eligible=con.execute("""SELECT COUNT(*) FROM cards ca JOIN decks d ON d.id=ca.deck_id JOIN studied_decks s ON s.deck_id=d.id
           JOIN lessons l ON l.id=d.lesson_id JOIN courses c ON c.id=l.course_id JOIN enrollments e ON e.course_id=c.id AND e.student_id=s.student_id
-          WHERE s.student_id=? AND c.level=? AND c.published=1 AND d.published=1""",(uid,level)).fetchone()[0]
+          WHERE s.student_id=? AND c.level=? AND c.published=1 AND d.published=1 AND COALESCE((SELECT revision FROM category_rules WHERE lesson_id=l.id),1)=1""",(uid,level)).fetchone()[0]
         pref=con.execute("SELECT target FROM level_preferences WHERE student_id=? AND level=?",(uid,level)).fetchone()
         from practice import today,ZONE
         from datetime import datetime,date

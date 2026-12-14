@@ -66,7 +66,7 @@ def register_practice(bp,db,require,deck):
             JOIN courses c ON c.id=l.course_id JOIN enrollments e ON e.course_id=c.id
             LEFT JOIN card_progress cp ON cp.card_id=ca.id AND cp.student_id=e.student_id
             WHERE e.student_id=? AND c.level=? AND c.published=1 AND d.published=1
-            AND (? IS NULL OR d.id=?) AND (?=0 OR EXISTS(SELECT 1 FROM studied_decks sd WHERE sd.student_id=e.student_id AND sd.deck_id=d.id))""",
+            AND (? IS NULL OR d.id=?) AND (?=0 OR (COALESCE((SELECT revision FROM category_rules WHERE lesson_id=l.id),1)=1 AND EXISTS(SELECT 1 FROM studied_decks sd WHERE sd.student_id=e.student_id AND sd.deck_id=d.id)))""",
             (uid(),level,did,did,int(studied))).fetchall()
     def owned_session(sid):
         s=db().execute("SELECT * FROM practice_sessions WHERE id=? AND student_id=?",(sid,uid())).fetchone()
@@ -80,7 +80,7 @@ def register_practice(bp,db,require,deck):
              FROM practice_items pi JOIN cards ca ON ca.id=pi.card_id AND ca.deck_id=pi.deck_id
              JOIN decks d ON d.id=ca.deck_id JOIN lessons l ON l.id=d.lesson_id JOIN courses c ON c.id=l.course_id
              JOIN enrollments e ON e.course_id=c.id AND e.student_id=?
-             WHERE pi.session_id=? AND pi.answer IS NULL AND c.published=1 AND d.published=1
+             WHERE pi.session_id=? AND pi.answer IS NULL AND c.published=1 AND d.published=1 AND (NOT EXISTS(SELECT 1 FROM practice_sessions s WHERE s.id=pi.session_id AND s.kind='revision') OR COALESCE((SELECT revision FROM category_rules WHERE lesson_id=l.id),1)=1)
              ORDER BY pi.position,pi.id""",(uid(),s["id"])).fetchall()
     def award(level,source,source_id,amount):
         db().execute("INSERT OR IGNORE INTO learning_xp(student_id,level,source,source_id,amount,earned_at) VALUES(?,?,?,?,?,?)",(uid(),level,source,str(source_id),amount,now()))

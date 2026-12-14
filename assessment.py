@@ -41,6 +41,12 @@ CREATE TABLE IF NOT EXISTS submissions (
  submitted INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','accepted','returned')),
  feedback TEXT NOT NULL DEFAULT '', reviewed INTEGER
 );
+CREATE TABLE IF NOT EXISTS exam_categories (
+ exam_id INTEGER PRIMARY KEY REFERENCES exams(id), lesson_id INTEGER NOT NULL REFERENCES lessons(id)
+);
+CREATE TABLE IF NOT EXISTS assignment_categories (
+ assignment_id INTEGER PRIMARY KEY REFERENCES assignments(id), lesson_id INTEGER NOT NULL REFERENCES lessons(id)
+);
 CREATE TABLE IF NOT EXISTS course_progression (
  course_id INTEGER PRIMARY KEY REFERENCES courses(id),
  next_id INTEGER NOT NULL REFERENCES courses(id), CHECK(course_id<>next_id)
@@ -73,6 +79,10 @@ def register_assessment(bp,db,require,course,value,image):
         c=course(a["course_id"],write)
         if g.user["role"]=="student" and not a["published"]: abort(403)
         return a,c
+    def category_id(cid,kind):
+        lid=request.form.get("lid",type=int)
+        if lid and not db().execute("SELECT 1 FROM lessons l JOIN category_rules r ON r.lesson_id=l.id WHERE l.id=? AND l.course_id=? AND r.kind=?",(lid,cid,kind)).fetchone(): abort(400)
+        return lid
     def attempt(tid):
         t=db().execute("SELECT * FROM attempts WHERE id=? AND student_id=?",(tid,uid())).fetchone()
         if not t: abort(404)
@@ -125,12 +135,21 @@ def register_assessment(bp,db,require,course,value,image):
             courses=db().execute("SELECT * FROM courses WHERE ?=1 OR teacher_id=? ORDER BY level DESC,id",(g.user["owner"],uid())).fetchall()
         else:
             courses=db().execute("SELECT c.* FROM courses c JOIN enrollments e ON e.course_id=c.id WHERE e.student_id=? AND c.published=1 ORDER BY c.level DESC,c.id",(uid(),)).fetchall()
+        cid=request.args.get("cid",type=int);lid=request.args.get("lid",type=int);category=None
+        if cid: course(cid)
+        if lid:
+            category=db().execute("SELECT l.*,r.kind FROM lessons l JOIN category_rules r ON r.lesson_id=l.id WHERE l.id=? AND l.course_id=?",(lid,cid)).fetchone()
+            if not category or category["kind"] not in ("tests","assignments"): abort(404)
         groups=[]
         for c in courses:
+            if cid and c["id"]!=cid: continue
             exams=db().execute("SELECT * FROM exams WHERE course_id=? AND (?=1 OR published=1) ORDER BY opens,id",(c["id"],int(teacher))).fetchall()
             tasks=db().execute("SELECT * FROM assignments WHERE course_id=? AND (?=1 OR published=1) ORDER BY due,id",(c["id"],int(teacher))).fetchall()
+            if category:
+                exams=[e for e in exams if category["kind"]=="tests" and db().execute("SELECT 1 FROM exam_categories WHERE exam_id=? AND lesson_id=?",(e["id"],lid)).fetchone()]
+                tasks=[t for t in tasks if category["kind"]=="assignments" and db().execute("SELECT 1 FROM assignment_categories WHERE assignment_id=? AND lesson_id=?",(t["id"],lid)).fetchone()]
             groups.append((c,exams,tasks))
-        return page("index",groups=groups,teacher=teacher)
+        return page("index",groups=groups,teacher=teacher,category=category)
 
     def exam_fields():
         title=value("title",120);opens=parse_date("opens",True);closes=parse_date("closes")
@@ -145,6 +164,8 @@ def register_assessment(bp,db,require,course,value,image):
         try: fields=exam_fields()
         except ValueError as e: flash(str(e));return redirect(url_for("learning.assessments"))
         eid=db().execute("INSERT INTO exams(course_id,title,opens,closes,minutes,max_attempts,pass_mark,required,retake) VALUES(?,?,?,?,?,?,?,?,?)",(cid,*fields)).lastrowid
+        lid=category_id(cid,"tests")
+        if lid: db().execute("INSERT INTO exam_categories VALUES(?,?)",(eid,lid))
         db().commit();return redirect(url_for("learning.exam_detail",eid=eid))
 
     @bp.get("/exams/<int:eid>")
@@ -277,6 +298,8 @@ def register_assessment(bp,db,require,course,value,image):
             if not (instructions or pic): raise ValueError("Add instructions or an image.")
         except ValueError as ex: flash(str(ex));return redirect(url_for("learning.assessments"))
         aid=db().execute("INSERT INTO assignments(course_id,title,instructions,image,due,required,published) VALUES(?,?,?,?,?,?,?)",(cid,title,instructions,pic,due,int(request.form.get("required")=="1"),int(request.form.get("published")=="1"))).lastrowid
+        lid=category_id(cid,"assignments")
+        if lid: db().execute("INSERT INTO assignment_categories VALUES(?,?)",(aid,lid))
         db().commit();return redirect(url_for("learning.assignment_detail",aid=aid))
 
     @bp.get("/assignments/<int:aid>")
