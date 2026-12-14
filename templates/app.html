@@ -23,8 +23,8 @@
 {{ csrf() }}
 {% if page=='activate' %}<label>Activation code<input name="code" required maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false"></label>{% endif %}
 <label>Username<input name="username" required minlength="3" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
-<label>Password<input name="password" type="password" required maxlength="128" {% if page=='activate' %}minlength="12"{% endif %} autocomplete="{{ 'new-password' if page=='activate' else 'current-password' }}"></label>
-{% if page=='activate' %}<label>Confirm password<input name="confirm" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label><small>At least 12 characters. Codes expire in 24 hours.</small>{% endif %}
+<label>Password<input name="password" type="password" required maxlength="128" {% if page=='activate' %}minlength="8"{% endif %} autocomplete="{{ 'new-password' if page=='activate' else 'current-password' }}"></label>
+{% if page=='activate' %}<label>Confirm password<input name="confirm" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label><small>At least 8 characters. Codes expire in 24 hours.</small>{% endif %}
 <button class="primary">{{ 'Sign in' if page=='login' else 'Activate account' }}</button>
 </form>
 <p class="center"><a href="{{ url_for('activate' if page=='login' else 'sign_in') }}">{{ 'Have an activation code?' if page=='login' else 'Already activated? Sign in' }}</a></p>
@@ -50,7 +50,7 @@
 {% elif page=='account' %}
 <h1>Account &amp; security</h1><p>{{ g.user.name }} · {{ g.user.username }}</p>
 <section class="panel"><h2>Change password</h2>
-{% if allowed %}<form action="{{ url_for('change_password') }}" method="post" class="stack">{{ csrf() }}<label>Current password<input name="current" type="password" required maxlength="128" autocomplete="current-password"></label><label>New password<input name="password" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label><label>Confirm password<input name="confirm" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label><button class="primary">Change password</button></form>
+{% if allowed %}<form action="{{ url_for('change_password') }}" method="post" class="stack">{{ csrf() }}<label>Current password<input name="current" type="password" required maxlength="128" autocomplete="current-password"></label><label>New password<input name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label><label>Confirm password<input name="confirm" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label><button class="primary">Change password</button></form>
 {% elif pw_request and pw_request.status=='pending' %}<p>Waiting for teacher approval.</p>
 {% else %}<p>Ask your teacher for permission before changing your password.</p><form action="{{ url_for('password_request') }}" method="post">{{ csrf() }}<button class="primary">Request permission</button></form>{% endif %}
 </section>
