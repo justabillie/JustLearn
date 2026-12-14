@@ -136,7 +136,24 @@ function model(eq,anim="",time=0,active=false){
  });
  });
  });
- parent=I();if(eq.Pet){const lv=Number(eq.pet_level||1),orbit=lv>=3?Math.sin(t*.75):1;group(T(1.35*orbit,eq.Pet==="pet_dragon"||eq.Pet==="pet_spirit"?.65+.15*Math.sin(t*2):0,lv>=3?.55*Math.cos(t*.75):.10),()=>companion(eq.Pet,eq.PetGear,lv,t,anim==="feed"&&active))}return parts
+ parent=I();
+ const pets=eq.pets||[],n=pets.length;
+ // Shared play cycle: companions approach one another, turn toward each other,
+ // hop together, then return to their individual positions.
+ const play=n>1?(reduced?0:Math.pow(Math.max(0,Math.sin(t*.48)),4)):0;
+ pets.forEach((p,i)=>{
+  const lv=Number(p.level||1),side=i%2===0?1:-1,row=Math.floor(i/2),baseX=side*(1.37+row*.89);
+  const floating=p.id==="pet_dragon"||p.id==="pet_spirit";
+  const pair=Math.floor(i/2)*.72;
+  const meetX=side*(.67+pair);
+  const x=baseX*(1-play)+meetX*play;
+  const z=.22+row*.48+play*(.87+row*.22)+.12*Math.sin(t*1.5+i);
+  const y=(floating?.67+.13*Math.sin(t*2+i):0)+play*.14*Math.abs(Math.sin(t*5));
+  const turn=side*-.8*play;
+  const feeding=active&&(anim==="feed"&&i===0||anim==="feed:"+p.id);
+  group(chain(T(x,y,z),RY(turn),S(.90,.90,.90)),()=>companion(p.id,p.gear,lv,t+i*.45,feeding));
+ });
+ return parts
 }
 function standalone(id,cat){parts=[];parent=I();if(cat==="Pet")companion(id,null,1,0);else if(cat==="Food")foodModel(id);else if(cat==="PetGear")companion("pet_kitten",id,1,0);else if(cat==="Headwear")headwear(id);else if(cat==="Face")facewear(id);else if(cat==="Outfit"){torso(id);arm(-1,id,-.1,0,false);arm(1,id,.1,0,false)}else if(cat==="Prop")prop(id,1,true);else if(cat==="Animation"){if(id==="wave"){ball(skin,0,0,.0,.24,.35,.13);for(let i=0;i<4;i++)ball(skin,-.19+i*.125,.32,.0,.07,.24-(i===3?.05:0),.08);ball(skin,-.27,.04,0,.10,.23,.09,-.5)}else{spark(id==="bow"?"#88b9e2":"#f3c567",0,0,0,.65,.65,.7);spark("#e8d8ae",.66,.48,.04,.17,.17,.2)}}else{ball("#77b2e0",0,0,0,.54,.54,.54,0,0,0,.8);group(RX(.65),()=>ring("#366ea9",0,0,0,.72,.72,.72));spark("#f8d47f",.57,.35,.34,.18,.18,.2)}return parts}
 function fitParts(arr,yaw,pitch,aspect){
@@ -155,8 +172,8 @@ function draw(canvas,arr,yaw,pitch,center,extent,shadow=false,fit=false){
 for(const canvas of document.querySelectorAll(".item-thumb")){
  let id=canvas.dataset.item,cat=canvas.dataset.category;let center=cat==="Headwear"?3.45:cat==="Face"?2.75:cat==="Outfit"?1.34:cat==="Prop"? .14:0;let extent=cat==="Headwear"?1.42:cat==="Face"?.94:cat==="Outfit"?1.10:cat==="Prop"?.80:1.0;
  let saved={};try{saved=JSON.parse(canvas.dataset.saved||document.querySelector("#avatar-stage .chibi-view")?.dataset.equipped||"{}")}catch{}
- if(cat==="Animation"||cat==="Pet"||cat==="PetGear"||(cat==="Food"&&saved.Pet)){
-   const sample={...saved};if(cat==="Pet"){sample.Pet=id;sample.pet_level=1}else if(cat==="PetGear"){sample.Pet=sample.Pet||"pet_kitten";sample.PetGear=id}const motion=cat==="Animation"?id:cat==="Food"?"feed":"";
+ if(canvas.dataset.solo!=="1"&&(cat==="Animation"||cat==="Pet"||cat==="PetGear"||(cat==="Food"&&saved.pets?.length))){
+   const sample={...saved,pets:(saved.pets||[]).map(p=>({...p}))};if(cat==="Pet"&&!sample.pets.some(p=>p.id===id)){sample.pets.push({id,level:1,gear:null})}else if(cat==="PetGear"){if(!sample.pets.length)sample.pets.push({id:"pet_kitten",level:1,gear:null});sample.pets[0].gear=id}const motion=cat==="Animation"?id:cat==="Food"?"feed":"";
    draw(canvas,model(sample,motion,1.0,true),.10,.02,2.1,3.05,true,true);
    if(!reduced&&"IntersectionObserver" in window){let raf=0,last=0,visible=false,start=0;const tick=t=>{if(!visible)return;if(t-last>105){last=t;draw(canvas,model(sample,motion,((t-start)/1000)%3.8,true),.10,.02,2.1,3.05,true)}raf=requestAnimationFrame(tick)};new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;cancelAnimationFrame(raf);if(visible){start=performance.now();raf=requestAnimationFrame(tick)}}).observe(canvas)}
  }else draw(canvas,standalone(id,cat),cat==="Face"?.06:.28,.10,center,extent,false,true)
@@ -164,9 +181,9 @@ for(const canvas of document.querySelectorAll(".item-thumb")){
 for(const canvas of document.querySelectorAll(".hair-thumb")){let saved={};try{saved=JSON.parse(document.querySelector(".studio-stage .chibi-view")?.dataset.equipped||"{}")}catch{}draw(canvas,model({...saved,appearance:{...saved.appearance,hair:canvas.dataset.hair}}),.16,.04,2.94,1.22,false)}
 for(const canvas of document.querySelectorAll(".chibi-view")){
  let initial={};try{initial=JSON.parse(canvas.dataset.equipped||"{}")}catch{}
- let eq={...initial},selected=new Map(Object.entries(initial).filter(([key])=>key!=="appearance"&&key!=="pet_level"&&key!=="pet_level")),yaw=.10,pitch=.055,anim=canvas.dataset.animation||"",start=performance.now(),raf=0,drag=false,lx=0,ly=0,visible=true,showOriginal=false,prev=0;
+ let eq={...initial,pets:[...(initial.pets||[])]},selected=new Map(Object.entries(initial).filter(([key])=>key!=="appearance"&&key!=="pets")),yaw=.10,pitch=.055,anim=canvas.dataset.animation||"",start=performance.now(),raf=0,drag=false,lx=0,ly=0,visible=true,showOriginal=false,prev=0;
  const canRotate=canvas.dataset.rotate==="1",preview=canvas.dataset.preview==="1",portrait=canvas.dataset.portrait==="1";
- function render(t=performance.now()){let sec=(t-start)/1000;const current=showOriginal?initial:eq;let motion=showOriginal?(initial.Animation||""):anim;const periodic=!preview&&motion&&motion!=="feed";let phase=periodic?sec%8:sec;let run=!!motion&&phase<3.8;const h=Number(current.appearance?.height||100)/100;draw(canvas,model(current,run?motion:"",run?phase:sec,run),yaw,pitch,(portrait?2.54:2.08)*h,portrait?1.55:3.15,!portrait,!portrait&&!run&&!form)}
+ function render(t=performance.now()){let sec=(t-start)/1000;const current=showOriginal?initial:eq;let motion=showOriginal?(initial.Animation||""):anim;const periodic=!preview&&motion&&!motion.startsWith("feed");let phase=periodic?sec%8:sec;let run=!!motion&&phase<3.8;const h=Number(current.appearance?.height||100)/100;draw(canvas,model(current,run?motion:"",run?phase:sec,run),yaw,pitch,(portrait?2.54:2.08)*h,portrait?1.55:3.15,!portrait,!portrait&&!form)}
  function loop(t){if(visible&&t-prev>75){render(t);prev=t}if(visible&&!reduced&&!portrait&&!document.hidden)raf=requestAnimationFrame(loop);else raf=0}
  function update(){cancelAnimationFrame(raf);render();if(!reduced&&visible&&!portrait&&!document.hidden)raf=requestAnimationFrame(loop)}
  if(canRotate){canvas.classList.add("rotatable");canvas.addEventListener("pointerdown",e=>{drag=true;lx=e.clientX;ly=e.clientY;canvas.setPointerCapture(e.pointerId)});canvas.addEventListener("pointermove",e=>{if(!drag)return;yaw+=(e.clientX-lx)*.014;pitch=Math.max(-.32,Math.min(.32,pitch+(e.clientY-ly)*.007));lx=e.clientX;ly=e.clientY;render()});for(const e of ["pointerup","pointercancel"])canvas.addEventListener(e,()=>drag=false);canvas.tabIndex=0;canvas.addEventListener("keydown",e=>{if(["ArrowLeft","ArrowRight"].includes(e.key)){e.preventDefault();yaw+=e.key==="ArrowLeft"?-.25:.25;render()}})}
@@ -174,20 +191,23 @@ for(const canvas of document.querySelectorAll(".chibi-view")){
  if(form){let pending=0;const apply=()=>{const fd=new FormData(form);eq.appearance={gender:fd.get("gender"),skin:fd.get("skin"),hair:fd.get("hair"),hair_color:fd.get("hair_color"),height:Number(fd.get("height")),body:Number(fd.get("body"))};for(const key of ["height","body"])document.getElementById(key+"-value").textContent=eq.appearance[key]+"%";cancelAnimationFrame(pending);pending=requestAnimationFrame(update)};form.addEventListener("input",apply);document.getElementById("appearance-reset")?.addEventListener("click",()=>{form.reset();apply()})}
  if(preview){
  for(const button of document.querySelectorAll(".item-preview"))button.addEventListener("click",()=>{
- const cat=button.dataset.category,id=button.dataset.item;showOriginal=false;const repeat=selected.get(cat)===id;start=performance.now();
- if(repeat){selected.delete(cat);if(cat==="Animation"){anim="";delete eq.Animation}else if(cat==="Food")anim="";else if(cat!=="Access")delete eq[cat]}
+ const cat=button.dataset.category,id=button.dataset.item;showOriginal=false;const repeat=cat==="Pet"?eq.pets.some(p=>p.id===id):selected.get(cat)===id;start=performance.now();
+ if(cat==="Pet"){eq.pets=repeat?eq.pets.filter(p=>p.id!==id):[...eq.pets,(initial.pets||[]).find(p=>p.id===id)||{id,level:1,gear:null}];anim=""}
+ else if(cat==="PetGear"){if(repeat)selected.delete(cat);else selected.set(cat,id);eq.pets=eq.pets.map((p,i)=>i===0?{...p,gear:repeat?null:id}:p)}
+ else if(repeat){selected.delete(cat);if(cat==="Animation"){anim="";delete eq.Animation}else if(cat==="Food")anim="";else if(cat!=="Access")delete eq[cat]}
  else {selected.set(cat,id);if(cat==="Animation"){anim=id;eq.Animation=id}else if(cat==="Food"){anim="feed"}else if(cat!=="Access"){eq[cat]=id;if(cat==="Pet")eq.pet_level=1;anim=""}else{anim="";yaw+=.6}}
- for(const b of document.querySelectorAll(".item-preview")){const active=selected.get(b.dataset.category)===b.dataset.item;b.setAttribute("aria-pressed",String(active));b.closest(".shop-item")?.classList.toggle("is-selected",active)}
+ for(const b of document.querySelectorAll(".item-preview")){const active=b.dataset.category==="Pet"?eq.pets.some(p=>p.id===b.dataset.item):selected.get(b.dataset.category)===b.dataset.item;b.setAttribute("aria-pressed",String(active));b.closest(".shop-item")?.classList.toggle("is-selected",active)}
  const title=document.getElementById("preview-label");if(title)title.textContent=repeat?"Removed from preview":"Trying on · "+button.dataset.name;
  const action=document.getElementById("shop-action"),item=button.closest(".shop-item");
  if(action&&item){const form=item.querySelector(".item-action-form"),submit=form?.querySelector("button");action.onclick=null;action.disabled=true;
- if(submit&&item.dataset.owned==="1"){const remove=eq[cat]!==id&&initial[cat]===id;const equip=eq[cat]===id&&initial[cat]!==id; if(remove||equip){submit.value=remove?"remove":"equip";action.disabled=false;action.textContent=remove?"Remove from outfit":"Equip item";action.onclick=()=>form.requestSubmit(submit)}else action.textContent="No change to save"}
+ if(submit&&item.dataset.owned==="1"&&cat==="PetGear"){action.disabled=false;action.textContent="Manage pet gear";action.onclick=()=>form.requestSubmit(submit)}
+ else if(submit&&item.dataset.owned==="1"){const before=cat==="Pet"?(initial.pets||[]).some(p=>p.id===id):initial[cat]===id;const after=cat==="Pet"?eq.pets.some(p=>p.id===id):eq[cat]===id;const remove=before&&!after;const equip=after&&!before; if(remove||equip){submit.value=remove?"remove":"equip";action.disabled=false;action.textContent=remove?"Remove from outfit":"Equip item";action.onclick=()=>form.requestSubmit(submit)}else action.textContent="No change to save"}
  else if(submit&&!repeat){action.disabled=submit.disabled;action.textContent=submit.disabled?"Not enough XP":"Buy · "+item.dataset.price+" XP";action.onclick=()=>form.requestSubmit(submit)}
  else action.textContent=repeat?"Select an item":"Pass active"}
 
  const compare=document.getElementById("compare-avatar");if(compare)compare.textContent="Compare";update()
  });
- document.getElementById("reset-avatar")?.addEventListener("click",()=>{eq={...initial};selected=new Map(Object.entries(initial).filter(([key])=>key!=="appearance"));document.querySelectorAll(".item-preview").forEach(b=>b.setAttribute("aria-pressed",String(selected.get(b.dataset.category)===b.dataset.item)));const action=document.getElementById("shop-action");if(action){action.disabled=true;action.textContent="Select an item";action.onclick=null}showOriginal=false;anim="";yaw=.10;pitch=.055;document.querySelectorAll(".shop-item").forEach(e=>e.classList.remove("is-selected"));document.getElementById("preview-label").textContent="Your current look";document.getElementById("compare-avatar").textContent="Compare";update()});
+ document.getElementById("reset-avatar")?.addEventListener("click",()=>{eq={...initial,pets:[...(initial.pets||[])]};selected=new Map(Object.entries(initial).filter(([key])=>key!=="appearance"&&key!=="pets"));document.querySelectorAll(".item-preview").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.category==="Pet"?eq.pets.some(p=>p.id===b.dataset.item):selected.get(b.dataset.category)===b.dataset.item)));const action=document.getElementById("shop-action");if(action){action.disabled=true;action.textContent="Select an item";action.onclick=null}showOriginal=false;anim="";yaw=.10;pitch=.055;document.querySelectorAll(".shop-item").forEach(e=>e.classList.remove("is-selected"));document.getElementById("preview-label").textContent="Your current look";document.getElementById("compare-avatar").textContent="Compare";update()});
  document.getElementById("compare-avatar")?.addEventListener("click",e=>{showOriginal=!showOriginal;e.currentTarget.textContent=showOriginal?"Show try-on":"Compare";update()});
  }
  canvas.closest(".avatar-panel")?.querySelector("[data-replay]")?.addEventListener("click",()=>{anim=canvas.dataset.animation||eq.Animation||"wave";start=performance.now();update()});

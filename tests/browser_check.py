@@ -107,7 +107,7 @@ with tempfile.TemporaryDirectory() as tmp:
             expect(page.locator("#preview-label")).to_have_text("Removed from preview")
             expect(page.locator('[data-item="beret"].item-preview')).to_have_attribute("aria-pressed","false")
             page.locator('[data-item="beret"].item-preview').click()
-            page.locator("#shop-category").select_option("Headwear")
+            page.locator('[data-shop-tab="Headwear"]').click()
             assert page.locator(".shop-item:visible").count()==6
             shot("04-shop-dark",True)
             page.locator("#compare-avatar").click()
@@ -118,7 +118,7 @@ with tempfile.TemporaryDirectory() as tmp:
             page.mouse.move(box["x"]+box["width"]/2,box["y"]+box["height"]/2)
             page.mouse.down();page.mouse.move(box["x"]+box["width"]/2+80,box["y"]+box["height"]/2,steps=8);page.mouse.up()
             assert page.locator(".chibi-view").evaluate("(c)=>c.toDataURL()")!=before
-            page.locator("#shop-category").select_option("Animation")
+            page.locator('[data-shop-tab="Animation"]').click()
             wave=page.locator('[data-item="wave"].item-thumb')
             wave.scroll_into_view_if_needed()
             initial_wave=wave.evaluate("(c)=>c.toDataURL()")
@@ -126,7 +126,7 @@ with tempfile.TemporaryDirectory() as tmp:
             page.locator('[data-item="wave"].item-preview').click()
             page.wait_for_timeout(600)
             shot("05-greeting-preview")
-            page.locator("#shop-category").select_option("Headwear")
+            page.locator('[data-shop-tab="Headwear"]').click()
             page.locator('[data-item="crown"].item-preview').click()
             page.locator("#shop-action").click()
             expect(page.locator("#confirm-sheet")).to_be_visible()

@@ -64,3 +64,6 @@ Parent navigation is resolved on the server for nested pages. The shop uses one 
 
 ## Companions and inventory (development)
 Run init-db after updating. Chibi root links to Inventory, Pets, Appearance and Shop. Pet food is consumable, feeding is atomic, and affection is saved per companion. Four companions, two foods and two pet accessories are included as procedural 3D placeholders. Prices and affection thresholds are provisional. Public profiles show badges and saved avatar/pet, not XP totals. Pending accounts have an explicit activation-code control. Production-quality rigged character and pet art still requires a separate asset pipeline.
+
+## Multiple companions
+Run init-db once after pulling. All previously owned pets migrate to the new display table without charges or affection loss. Students can own one of each species, with no separate active limit; each has independent affection, visibility and gear. A purchased gear item can be transferred between pets (one wearer at a time). Feeding explicitly targets a pet. Visible companions use a shared approach/turn/hop play cycle in profile and shop scenes. Existing artwork remains a placeholder; interaction animation is procedural. Resting pets remain owned and can be shown again.

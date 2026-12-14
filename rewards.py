@@ -42,6 +42,14 @@ CREATE TABLE IF NOT EXISTS pet_progress (
  affection INTEGER NOT NULL DEFAULT 0 CHECK(affection>=0),
  PRIMARY KEY(student_id,item_id)
 );
+CREATE TABLE IF NOT EXISTS pet_display (
+ student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ item_id TEXT NOT NULL REFERENCES reward_catalog(id),
+ shown INTEGER NOT NULL DEFAULT 1 CHECK(shown IN (0,1)),
+ gear_id TEXT REFERENCES reward_catalog(id),
+ PRIMARY KEY(student_id,item_id),
+ UNIQUE(student_id,gear_id)
+);
 CREATE TABLE IF NOT EXISTS pet_food (
  student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
  item_id TEXT NOT NULL REFERENCES reward_catalog(id),
@@ -68,9 +76,11 @@ def pet_level(points):
 def saved_avatar(con,student_id):
     eq={r["category"]:r["item_id"] for r in con.execute("SELECT category,item_id FROM avatar_equipped WHERE student_id=?",(student_id,))}
     eq["appearance"]=appearance_for(con,student_id)
-    if eq.get("Pet"):
-        p=con.execute("SELECT affection FROM pet_progress WHERE student_id=? AND item_id=?",(student_id,eq["Pet"])).fetchone()
-        eq["pet_level"]=pet_level(p["affection"] if p else 0)
+    eq["pets"]=[dict(id=p["item_id"],level=pet_level(p["affection"]),gear=p["gear_id"])
+        for p in con.execute("""SELECT d.item_id,d.gear_id,COALESCE(p.affection,0) affection
+          FROM pet_display d JOIN reward_inventory i ON i.student_id=d.student_id AND i.item_id=d.item_id
+          LEFT JOIN pet_progress p ON p.student_id=d.student_id AND p.item_id=d.item_id
+          WHERE d.student_id=? AND d.shown=1 ORDER BY i.acquired,d.item_id""",(student_id,))]
     return eq
 def avatar_expiry(con,student_id):
     row=con.execute("SELECT expires FROM avatar_access WHERE student_id=?",(student_id,)).fetchone()
@@ -117,6 +127,15 @@ CATALOG=[
 def now():return int(time.time())
 def seed(con):
     con.executemany("INSERT OR IGNORE INTO reward_catalog(id,name,category,price,description) VALUES(?,?,?,?,?)",CATALOG)
+    # Idempotent upgrade: preserve ownership and affection, show all existing companions.
+    con.execute("""INSERT OR IGNORE INTO pet_display(student_id,item_id)
+        SELECT i.student_id,i.item_id FROM reward_inventory i JOIN reward_catalog r ON r.id=i.item_id WHERE r.category='Pet'""")
+    con.execute("""UPDATE pet_display SET gear_id=(SELECT e.item_id FROM avatar_equipped e
+        JOIN reward_inventory i ON i.student_id=e.student_id AND i.item_id=e.item_id
+        WHERE e.student_id=pet_display.student_id AND e.category='PetGear')
+        WHERE EXISTS(SELECT 1 FROM avatar_equipped e WHERE e.student_id=pet_display.student_id
+          AND e.category='Pet' AND e.item_id=pet_display.item_id)""")
+    con.execute("DELETE FROM avatar_equipped WHERE category IN ('Pet','PetGear')")
 def register_rewards(bp,db,require):
     def uid():return g.user["id"]
     def page(view,**kw):return render_template("app.html",page="rewards",view=view,**kw)
@@ -168,32 +187,50 @@ def register_rewards(bp,db,require):
     @require("student")
     def pets():
         con=db();eq,expiry=avatar(uid())
-        companions=con.execute("""SELECT r.*,COALESCE(p.affection,0) affection FROM reward_inventory i
-          JOIN reward_catalog r ON r.id=i.item_id LEFT JOIN pet_progress p ON p.student_id=i.student_id AND p.item_id=i.item_id
-          WHERE i.student_id=? AND r.category='Pet' ORDER BY r.name""",(uid(),)).fetchall()
+        companions=[dict(p,level=pet_level(p["affection"])) for p in con.execute("""SELECT r.*,COALESCE(p.affection,0) affection,d.shown,d.gear_id
+          FROM reward_inventory i JOIN reward_catalog r ON r.id=i.item_id
+          JOIN pet_display d ON d.student_id=i.student_id AND d.item_id=i.item_id
+          LEFT JOIN pet_progress p ON p.student_id=i.student_id AND p.item_id=i.item_id
+          WHERE i.student_id=? AND r.category='Pet' ORDER BY r.name""",(uid(),))]
         food=con.execute("""SELECT r.*,f.quantity FROM pet_food f JOIN reward_catalog r ON r.id=f.item_id
           WHERE f.student_id=? AND f.quantity>0 ORDER BY r.name""",(uid(),)).fetchall()
-        active=next((p for p in companions if p["id"]==eq.get("Pet")),None)
-        points=active["affection"] if active else 0
-        level=pet_level(points)
-        return page("pets",equipped=eq,expiry=expiry,now=now(),companions=companions,food=food,
-                    active=active,level=level,points=points,next_level=PET_LEVELS[level] if level<5 else points,
-                    fed=request.args.get("fed")=="1")
+        gear=con.execute("""SELECT r.* FROM reward_inventory i JOIN reward_catalog r ON r.id=i.item_id
+          WHERE i.student_id=? AND r.category='PetGear' ORDER BY r.name""",(uid(),)).fetchall()
+        fed=request.args.get("fed","")
+        return page("pets",equipped=eq,expiry=expiry,now=now(),companions=companions,food=food,gear=gear,
+                    fed=fed if any(p["id"]==fed for p in companions) else "")
+
+    @bp.post("/pets/<pet_id>/gear")
+    @require("student")
+    def pet_gear(pet_id):
+        con=db();con.execute("BEGIN IMMEDIATE")
+        if not con.execute("SELECT 1 FROM pet_display WHERE student_id=? AND item_id=?",(uid(),pet_id)).fetchone(): abort(403)
+        gear=request.form.get("gear","")
+        if gear:
+            if not con.execute("""SELECT 1 FROM reward_inventory i JOIN reward_catalog r ON r.id=i.item_id
+                WHERE i.student_id=? AND i.item_id=? AND r.category='PetGear'""",(uid(),gear)).fetchone(): abort(403)
+            # A single purchased accessory can be worn by one pet at a time.
+            con.execute("UPDATE pet_display SET gear_id=NULL WHERE student_id=? AND gear_id=?",(uid(),gear))
+        con.execute("UPDATE pet_display SET gear_id=? WHERE student_id=? AND item_id=?",(gear or None,uid(),pet_id))
+        con.commit();return redirect(url_for("learning.pets"))
 
     @bp.post("/pets/feed/<item_id>")
     @require("student")
     def feed_pet(item_id):
         if item_id not in FOOD_POINTS: abort(404)
         con=db();con.execute("BEGIN IMMEDIATE")
-        active=con.execute("""SELECT e.item_id FROM avatar_equipped e JOIN reward_inventory i ON i.student_id=e.student_id AND i.item_id=e.item_id
-             JOIN reward_catalog r ON r.id=e.item_id WHERE e.student_id=? AND e.category='Pet' AND r.category='Pet'""",(uid(),)).fetchone()
-        if not active: abort(409)
+        pet_id=request.form.get("pet_id","")
+        owned=con.execute("""SELECT d.item_id FROM pet_display d JOIN reward_inventory i
+          ON i.student_id=d.student_id AND i.item_id=d.item_id WHERE d.student_id=?""",(uid(),)).fetchall()
+        if not pet_id and len(owned)==1: pet_id=owned[0]["item_id"]
+        if not pet_id: abort(409)
+        if not any(p["item_id"]==pet_id for p in owned): abort(403)
         spent=con.execute("UPDATE pet_food SET quantity=quantity-1 WHERE student_id=? AND item_id=? AND quantity>0",(uid(),item_id))
         if spent.rowcount!=1: abort(409)
         con.execute("""INSERT INTO pet_progress VALUES(?,?,?) ON CONFLICT(student_id,item_id)
-             DO UPDATE SET affection=affection+excluded.affection""",(uid(),active["item_id"],FOOD_POINTS[item_id]))
+             DO UPDATE SET affection=affection+excluded.affection""",(uid(),pet_id,FOOD_POINTS[item_id]))
         con.commit()
-        return redirect(url_for("learning.pets",fed=1))
+        return redirect(url_for("learning.pets",fed=pet_id))
 
     @bp.get("/shop")
     @require("student")
@@ -230,7 +267,9 @@ def register_rewards(bp,db,require):
             con.execute("INSERT INTO reward_inventory VALUES(?,?,?)",(uid(),item_id,now()))
             if item["category"]=="Pet":
                 con.execute("INSERT OR IGNORE INTO pet_progress VALUES(?,?,0)",(uid(),item_id))
-            con.execute("INSERT INTO avatar_equipped VALUES(?,?,?) ON CONFLICT(student_id,category) DO UPDATE SET item_id=excluded.item_id",(uid(),item["category"],item_id))
+                con.execute("INSERT INTO pet_display(student_id,item_id) VALUES(?,?)",(uid(),item_id))
+            elif item["category"]!="PetGear":
+                con.execute("INSERT INTO avatar_equipped VALUES(?,?,?) ON CONFLICT(student_id,category) DO UPDATE SET item_id=excluded.item_id",(uid(),item["category"],item_id))
         con.commit()
         return redirect(url_for("learning.shop"))
 
@@ -240,7 +279,11 @@ def register_rewards(bp,db,require):
         con=db();item=con.execute("""SELECT r.* FROM reward_catalog r JOIN reward_inventory i ON i.item_id=r.id
           WHERE i.student_id=? AND r.id=?""",(uid(),item_id)).fetchone()
         if not item:abort(403)
-        if request.form.get("action")=="remove":
+        if item["category"]=="Pet":
+            con.execute("UPDATE pet_display SET shown=? WHERE student_id=? AND item_id=?",(int(request.form.get("action")!="remove"),uid(),item_id))
+        elif item["category"]=="PetGear":
+            return redirect(url_for("learning.pets"))
+        elif request.form.get("action")=="remove":
             con.execute("DELETE FROM avatar_equipped WHERE student_id=? AND category=? AND item_id=?",(uid(),item["category"],item_id))
         else:
             con.execute("INSERT INTO avatar_equipped VALUES(?,?,?) ON CONFLICT(student_id,category) DO UPDATE SET item_id=excluded.item_id",(uid(),item["category"],item_id))

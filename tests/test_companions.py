@@ -29,3 +29,27 @@ class CompanionTests(unittest.TestCase):
         with sqlite3.connect(self.path) as c:
             self.assertEqual(c.execute("SELECT COUNT(*) FROM pet_progress").fetchone()[0],0)
             self.assertEqual(c.execute("PRAGMA foreign_key_check").fetchall(),[])
+
+    def test_multiple_pets_independent_food_gear_and_visibility(self):
+        self.activate(self.student,self.invite())
+        with sqlite3.connect(self.path) as c:
+            c.execute("INSERT INTO learning_xp(student_id,level,source,source_id,amount,earned_at) VALUES(2,'N5','fixture','1',3000,0)")
+        for item in ("pet_kitten","pet_dragon","pet_ribbon","pet_biscuit","star_fruit"):
+            self.assertEqual(self.post(self.student,"/learn/shop/"+item+"/buy").status_code,302)
+        self.assertEqual(self.student.get("/learn/pets").status_code,200)
+        self.assertEqual(self.post(self.student,"/learn/pets/feed/pet_biscuit",pet_id="pet_kitten").status_code,302)
+        self.assertEqual(self.post(self.student,"/learn/pets/feed/star_fruit",pet_id="pet_dragon").status_code,302)
+        self.assertEqual(self.post(self.student,"/learn/pets/pet_dragon/gear",gear="pet_ribbon").status_code,302)
+        self.assertEqual(self.post(self.student,"/learn/pets/pet_kitten/gear",gear="pet_ribbon").status_code,302)
+        with sqlite3.connect(self.path) as c:
+            self.assertEqual(c.execute("SELECT item_id,affection FROM pet_progress ORDER BY item_id").fetchall(),[("pet_dragon",12),("pet_kitten",5)])
+            self.assertEqual(c.execute("SELECT item_id,shown,gear_id FROM pet_display ORDER BY item_id").fetchall(),[("pet_dragon",1,None),("pet_kitten",1,"pet_ribbon")])
+        self.assertEqual(self.post(self.student,"/learn/shop/pet_kitten/equip",action="remove").status_code,302)
+        self.assertIn(b"pet_dragon",self.owner.get("/people/2").data)
+        with sqlite3.connect(self.path) as c:
+            self.assertEqual(c.execute("SELECT shown FROM pet_display WHERE item_id='pet_kitten'").fetchone()[0],0)
+        self.assertEqual(self.post(self.student,"/learn/shop/pet_kitten/equip",action="equip").status_code,302)
+        self.assertEqual(self.post(self.student,"/learn/pets/feed/pet_biscuit",pet_id="pet_bunny").status_code,403)
+        with sqlite3.connect(self.path) as c:
+            self.assertEqual(c.execute("SELECT SUM(shown) FROM pet_display").fetchone()[0],2)
+            self.assertEqual(c.execute("SELECT SUM(affection) FROM pet_progress").fetchone()[0],17)

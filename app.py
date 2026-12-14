@@ -242,7 +242,7 @@ def create_app(config=None):
         while day.isoformat() in days:
             streak+=1;day-=timedelta(days=1)
         eq={r["category"]:r["item_id"] for r in con.execute("SELECT category,item_id FROM avatar_equipped WHERE student_id=?",(uid,))}
-        eq["appearance"]=appearance_for(con,uid)
+        eq=saved_avatar(con,uid)
         return render_template("app.html",page="student",notices=build_notices(con,uid),home_levels=levels,home_level=level,home_total=total,home_studied=studied,home_target=target,home_done=done,home_review=rev,home_xp=earned-spent,home_streak=streak,home_avatar=eq,home_date=datetime.now(ZONE).strftime("%A, %d %B"))
 
     @app.get("/people")
@@ -274,7 +274,7 @@ def create_app(config=None):
     @require("student")
     def me():
         eq={r["category"]:r["item_id"] for r in db().execute("SELECT category,item_id FROM avatar_equipped WHERE student_id=?",(g.user["id"],))}
-        eq["appearance"]=appearance_for(db(),g.user["id"])
+        eq=saved_avatar(db(),g.user["id"])
         return render_template("app.html",page="me",profile_avatar=eq)
 
     @app.context_processor
@@ -442,7 +442,7 @@ def create_app(config=None):
         # Explicit, dependency-ordered cleanup; shared teaching content is untouched.
         for table in ("practice_sessions","card_progress","studied_decks","level_preferences",
                       "attempts","submissions","learning_xp","xp_spending","avatar_equipped",
-                      "reward_inventory","avatar_access","avatar_appearance","notice_reads","enrollments","pet_progress","pet_food"):
+                      "reward_inventory","avatar_access","avatar_appearance","notice_reads","enrollments","pet_progress","pet_food","pet_display"):
             con.execute("DELETE FROM "+table+" WHERE student_id=?",(uid,))
         for table in ("invitations","password_requests","archived_students"):
             con.execute("DELETE FROM "+table+" WHERE user_id=?",(uid,))
