@@ -178,6 +178,19 @@ def register_learning(app, db, require):
         con.commit()
         return redirect(url_for("learning.course_detail",cid=cid))
 
+    @bp.post("/courses/<int:cid>/remove-empty-legacy")
+    @require("teacher")
+    def remove_empty_legacy(cid):
+        course(cid,True)
+        con=db();con.execute("BEGIN IMMEDIATE")
+        result=con.execute("""DELETE FROM lessons WHERE course_id=? AND title='Lesson ' || position
+            AND NOT EXISTS(SELECT 1 FROM category_rules r WHERE r.lesson_id=lessons.id)
+            AND NOT EXISTS(SELECT 1 FROM decks d WHERE d.lesson_id=lessons.id)
+            AND NOT EXISTS(SELECT 1 FROM exam_categories e WHERE e.lesson_id=lessons.id)
+            AND NOT EXISTS(SELECT 1 FROM assignment_categories a WHERE a.lesson_id=lessons.id)""",(cid,))
+        con.commit();flash(str(result.rowcount)+" unused old lesson slots removed.")
+        return redirect(url_for("learning.course_detail",cid=cid))
+
     @bp.post("/lessons/<int:lid>/move")
     @require("teacher")
     def move_category(lid):

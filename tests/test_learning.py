@@ -13,7 +13,7 @@ class LearningTests(__import__("unittest").TestCase):
 
     def create_content(self):
         self.assertEqual(self.post(self.owner,"/learn/courses",title="Minna no Nihongo",level="N5",lesson_count=25).status_code,302)
-        self.assertIn(b"Lessons",self.owner.get("/learn/courses/1").data)
+        self.assertIn(b"Categories",self.owner.get("/learn/courses/1").data)
         self.assertIn(b"Lesson 25",self.owner.get("/learn/courses/1").data)
         self.assertEqual(self.post(self.owner,"/learn/lessons/1/decks",title="Words",category="Custom").status_code,302)
         self.assertEqual(self.post(self.owner,"/learn/decks/1/cards",front="学校",back="School").status_code,302)

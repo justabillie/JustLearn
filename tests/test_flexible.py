@@ -45,3 +45,22 @@ class FlexibleTests(unittest.TestCase):
         self.assertEqual(self.owner.get("/learn/avatar/2").status_code,200)
         self.assertEqual(self.owner.get("/learn/reward-admin").status_code,200)
         self.assertEqual(self.student.get("/learn/reward-admin").status_code,403)
+
+    def test_revision_disabled_category_excluded(self):
+        self.activate(self.student,self.invite())
+        self.post(self.owner,"/learn/courses",title="Japanese",level="N5")
+        self.post(self.owner,"/learn/courses/1/lessons",title="Vocabulary",kind="flashcards",revision="1")
+        self.post(self.owner,"/learn/courses/1/lessons",title="Notes",kind="flashcards",revision="0")
+        self.post(self.owner,"/learn/courses/1/edit",title="Japanese",published="1")
+        self.post(self.owner,"/learn/courses/1/enroll",student_id=2)
+        for i in (1,2):
+            self.post(self.owner,f"/learn/lessons/{i}/decks",title="Set",category="Custom")
+            self.post(self.owner,f"/learn/decks/{i}/cards",front="a",back="b")
+            self.post(self.owner,f"/learn/decks/{i}/edit",title="Set",category="Custom",published="1")
+            self.post(self.student,f"/learn/decks/{i}/practice",filter="all")
+            self.post(self.student,f"/learn/practice/{i}/answer",item_id=i,known=1)
+        self.assertIn(b"Vocabulary revision",self.student.get("/learn/notifications").data)
+        self.assertNotIn(b"Notes revision",self.student.get("/learn/notifications").data)
+        self.post(self.student,"/learn/review/N5/start")
+        with sqlite3.connect(self.path) as con:
+            self.assertEqual(con.execute("SELECT deck_id FROM practice_items WHERE session_id=3").fetchall(),[(1,)])
