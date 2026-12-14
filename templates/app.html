@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en" data-theme="system">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#eaf2f8">
+<title>JustLearn · 学</title>
+<link rel="icon" href="{{ url_for('static',filename='logo.svg') }}" type="image/svg+xml">
+<link rel="stylesheet" href="{{ url_for('static',filename='style.css') }}">
+<script src="{{ url_for('static',filename='app.js') }}" defer></script>
+</head>
+<body>
+{% macro csrf() %}<input type="hidden" name="csrf" value="{{ session.csrf }}">{% endmacro %}
+<header class="top"><a class="brand" href="{{ url_for('home') }}"><img src="{{ url_for('static',filename='logo.svg') }}" alt=""><span>Just<span class="accent">Learn</span></span></a><button id="theme" type="button" class="icon-button" aria-label="Change appearance">◐</button></header>
+<main>
+{% for msg in get_flashed_messages() %}<p class="message" role="status">{{ msg }}</p>{% endfor %}
+{% if page in ['login','activate'] %}
+<section class="auth">
+<div class="eyebrow">PRIVATE LEARNING SPACE</div>
+<h1>{{ 'Welcome back.' if page=='login' else 'Begin your journey.' }}</h1>
+<p>{{ 'Sign in with your username and password.' if page=='login' else 'Use the one-time code from your teacher to create your account.' }}</p>
+<form method="post" class="panel stack">
+{{ csrf() }}
+{% if page=='activate' %}<label>Activation code<input name="code" required maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false"></label>{% endif %}
+<label>Username<input name="username" required minlength="3" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+<label>Password<input name="password" type="password" required maxlength="128" {% if page=='activate' %}minlength="12"{% endif %} autocomplete="{{ 'new-password' if page=='activate' else 'current-password' }}"></label>
+{% if page=='activate' %}<label>Confirm password<input name="confirm" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label><small>At least 12 characters. Codes expire in 24 hours.</small>{% endif %}
+<button class="primary">{{ 'Sign in' if page=='login' else 'Activate account' }}</button>
+</form>
+<p class="center"><a href="{{ url_for('activate' if page=='login' else 'sign_in') }}">{{ 'Have an activation code?' if page=='login' else 'Already activated? Sign in' }}</a></p>
+</section>
+{% elif page=='teacher' %}
+<div class="eyebrow">TEACHER WORKSPACE</div><h1>Hi, {{ g.user.name }}.</h1><p>Manage your learners and account access.</p>
+{% if code %}
+<section class="panel invite" aria-live="polite"><h2>Code for {{ target_name }}</h2><p>Copy now and share privately. Valid for 24 hours; only usable once.</p><output id="activation-code">{{ code }}</output><button type="button" id="copy-code">Copy code</button><small id="copy-status" role="status"></small></section>
+{% endif %}
+<section class="panel"><h2>Add a person</h2><form method="post" action="{{ url_for('create_person') }}" class="stack">{{ csrf() }}<label>Display name<input name="name" required maxlength="80" placeholder="Test Student"></label><label>Role<select name="role"><option value="student">Student</option>{% if g.user.owner %}<option value="teacher">Teacher</option>{% endif %}</select></label><button class="primary">Create &amp; generate code</button></form></section>
+<section><h2>People <small>{{ users|length }}</small></h2>
+{% for u in users %}
+<article class="panel person"><div class="person-head"><div><strong>{{ u.name }}</strong><p>{{ u.role|capitalize }} · {{ u.username or ('Code expired' if u.expires_at and u.expires_at<=now else 'Awaiting activation') }}</p></div><span class="status">{{ 'Active' if u.username else 'Pending' }}</span></div>
+{% if not u.username %}<form method="post" action="{{ url_for('regenerate',uid=u.id) }}">{{ csrf() }}<button>Generate new code</button></form>{% endif %}
+{% if u.password_status=='pending' %}<p>Password change requested</p><div class="actions">{% for decision in ['approve','deny'] %}<form method="post" action="{{ url_for('decide_password',uid=u.id,decision=decision) }}">{{ csrf() }}<button class="{{ 'primary' if decision=='approve' else '' }}">{{ decision|capitalize }}</button></form>{% endfor %}</div>{% elif u.password_status=='approved' %}<small>{{ 'Password change approved' if u.approved_at>now-86400 else 'Approval expired' }}</small>{% endif %}
+</article>{% else %}<p>No people added. Create the test student to begin.</p>{% endfor %}
+</section>
+{% elif page=='student' %}
+<div class="eyebrow">STUDENT WORKSPACE</div><h1>こんにちは、{{ g.user.name }}。</h1><p>Welcome to JustLearn.</p>
+<section class="panel"><h2>Needs your attention</h2><p>No tests or assignments available yet.</p><small>Course and assessment modules are not implemented in this phase.</small></section>
+<section class="panel"><h2>Reminders</h2><p>No reminders yet.</p></section>
+<section class="panel"><h2>Japanese · N5</h2><p>Your account is active. Learning content is coming in the next development phase.</p></section>
+{% elif page=='account' %}
+<h1>Account &amp; security</h1><p>{{ g.user.name }} · {{ g.user.username }}</p>
+<section class="panel"><h2>Change password</h2>
+{% if allowed %}<form action="{{ url_for('change_password') }}" method="post" class="stack">{{ csrf() }}<label>Current password<input name="current" type="password" required maxlength="128" autocomplete="current-password"></label><label>New password<input name="password" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label><label>Confirm password<input name="confirm" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label><button class="primary">Change password</button></form>
+{% elif pw_request and pw_request.status=='pending' %}<p>Waiting for teacher approval.</p>
+{% else %}<p>Ask your teacher for permission before changing your password.</p><form action="{{ url_for('password_request') }}" method="post">{{ csrf() }}<button class="primary">Request permission</button></form>{% endif %}
+</section>
+{% endif %}
+</main>
+{% if g.user %}<nav class="dock" aria-label="Main navigation"><a href="{{ url_for('home') }}" {% if page in ['student','teacher'] %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 3 21 11V21H15V15H9V21H3Z"/></svg>Home</a><a href="{{ url_for('account') }}" {% if page=='account' %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21V19a8 8 0 0 1 16 0v2"/></svg>Account</a><form method="post" action="{{ url_for('logout') }}">{{ csrf() }}<button class="nav-button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3H4V21H10M9 12H21M17 8 21 12 17 16"/></svg>Sign out</button></form></nav>{% endif %}
+<div id="loading" class="loading" hidden role="status" aria-label="Loading"><div class="orbit"><canvas id="back-trail" width="280" height="230"></canvas><img src="{{ url_for('static',filename='logo.svg') }}" alt=""><canvas id="front-trail" width="280" height="230"></canvas></div><strong>JustLearn</strong></div>
+</body></html>

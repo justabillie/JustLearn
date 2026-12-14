@@ -1,0 +1,391 @@
+import os
+import re
+import secrets
+import sqlite3
+import time
+from datetime import timedelta
+from functools import wraps
+from pathlib import Path
+import hashlib
+import hmac
+
+import click
+from flask import (Flask, abort, flash, g, redirect, render_template,
+                   request, session, url_for)
+from werkzeug.security import generate_password_hash, check_password_hash
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+ id INTEGER PRIMARY KEY, name TEXT NOT NULL,
+ role TEXT NOT NULL CHECK(role IN ('teacher','student')),
+ owner INTEGER NOT NULL DEFAULT 0 CHECK(owner IN (0,1)),
+ created_by INTEGER REFERENCES users(id),
+ username TEXT UNIQUE COLLATE NOCASE, password_hash TEXT,
+ version INTEGER NOT NULL DEFAULT 1,
+ created_at INTEGER NOT NULL,
+ CHECK(owner=0 OR role='teacher'),
+ CHECK((username IS NULL) = (password_hash IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS single_owner ON users(owner) WHERE owner=1;
+CREATE TABLE IF NOT EXISTS invitations (
+ user_id INTEGER PRIMARY KEY REFERENCES users(id),
+ digest TEXT UNIQUE NOT NULL, expires_at INTEGER NOT NULL,
+ used_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS password_requests (
+ user_id INTEGER PRIMARY KEY REFERENCES users(id),
+ status TEXT NOT NULL CHECK(status IN ('pending','approved','used','denied')),
+ requested_at INTEGER NOT NULL, approved_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS audit (
+ id INTEGER PRIMARY KEY, actor_id INTEGER REFERENCES users(id),
+ target_id INTEGER REFERENCES users(id), action TEXT NOT NULL, at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rate_limits (
+ scope TEXT PRIMARY KEY, bucket INTEGER NOT NULL, count INTEGER NOT NULL
+);
+"""
+USERNAME = re.compile(r"[a-zA-Z0-9_.-]{3,32}\Z")
+
+def now():
+    return int(time.time())
+
+def create_app(config=None):
+    app = Flask(__name__, instance_relative_config=True)
+    app.config.update(
+        SECRET_KEY=os.getenv("JUSTLEARN_SECRET"),
+        DATABASE=str(Path(app.instance_path) / "justlearn.sqlite3"),
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=os.getenv("JUSTLEARN_SECURE_COOKIE") == "1",
+        PERMANENT_SESSION_LIFETIME=timedelta(days=7),
+        MAX_CONTENT_LENGTH=64 * 1024,
+    )
+    if config:
+        app.config.update(config)
+    if not app.config["SECRET_KEY"] or len(app.config["SECRET_KEY"]) < 32:
+        raise RuntimeError("Set JUSTLEARN_SECRET to a stable random value of at least 32 characters.")
+    Path(app.config["DATABASE"]).parent.mkdir(parents=True, exist_ok=True)
+
+    def db():
+        if "db" not in g:
+            g.db = sqlite3.connect(app.config["DATABASE"], timeout=10)
+            g.db.row_factory = sqlite3.Row
+            g.db.execute("PRAGMA foreign_keys=ON")
+        return g.db
+
+    @app.teardown_appcontext
+    def close_db(_error):
+        if "db" in g:
+            g.db.close()
+
+    def init_db():
+        db().executescript(SCHEMA)
+        db().commit()
+
+    def audit(action, target=None, actor=None):
+        db().execute("INSERT INTO audit(actor_id,target_id,action,at) VALUES(?,?,?,?)",
+                     (actor if actor is not None else (g.user["id"] if getattr(g,"user",None) else None),
+                      target, action, now()))
+
+    def valid_credentials(username, password):
+        return bool(USERNAME.fullmatch(username)) and 12 <= len(password) <= 128
+
+    def code_digest(code):
+        return hmac.new(app.config["SECRET_KEY"].encode(), code.encode(), hashlib.sha256).hexdigest()
+
+    def new_code(user_id):
+        code = secrets.token_urlsafe(24)
+        db().execute("""INSERT INTO invitations(user_id,digest,expires_at,used_at)
+                      VALUES(?,?,?,NULL) ON CONFLICT(user_id) DO UPDATE SET
+                      digest=excluded.digest,expires_at=excluded.expires_at,used_at=NULL""",
+                     (user_id, code_digest(code), now()+86400))
+        return code
+
+    def rate_limit(action, subject):
+        bucket = now() // 900
+        scopes = [(action+":ip:"+str(request.remote_addr), 25),
+                  (action+":subject:"+hashlib.sha256(subject.encode()).hexdigest(), 10)]
+        con = db()
+        con.execute("BEGIN IMMEDIATE")
+        con.execute("DELETE FROM rate_limits WHERE bucket < ?",(bucket-4,))
+        allowed = True
+        for scope, maximum in scopes:
+            con.execute("""INSERT INTO rate_limits VALUES(?,?,1)
+                ON CONFLICT(scope) DO UPDATE SET count=CASE WHEN bucket=excluded.bucket
+                THEN count+1 ELSE 1 END,bucket=excluded.bucket""",(scope,bucket))
+            count = con.execute("SELECT count FROM rate_limits WHERE scope=?",(scope,)).fetchone()[0]
+            allowed = allowed and count <= maximum
+        con.commit()
+        if not allowed:
+            abort(429)
+
+    @app.before_request
+    def load_session():
+        g.user = None
+        if request.endpoint == "static":
+            return
+        if session.get("uid"):
+            user = db().execute("SELECT * FROM users WHERE id=?",(session["uid"],)).fetchone()
+            if user and user["password_hash"] and user["version"] == session.get("version"):
+                g.user = user
+            else:
+                session.clear()
+        if request.method == "POST":
+            expected = session.get("csrf","")
+            supplied = request.form.get("csrf","")
+            if not expected or not hmac.compare_digest(expected,supplied):
+                abort(400)
+        if "csrf" not in session:
+            session["csrf"] = secrets.token_urlsafe(32)
+
+    @app.after_request
+    def headers(response):
+        if request.endpoint != "static":
+            response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        if app.config["SESSION_COOKIE_SECURE"]:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
+        return response
+
+    def login(user):
+        session.clear()
+        session.permanent = True
+        session.update(uid=user["id"],version=user["version"],csrf=secrets.token_urlsafe(32))
+
+    def require(role=None):
+        def decorator(fn):
+            @wraps(fn)
+            def wrapped(*args, **kwargs):
+                if not g.user:
+                    return redirect(url_for("sign_in"))
+                if role and g.user["role"] != role:
+                    abort(403)
+                return fn(*args, **kwargs)
+            return wrapped
+        return decorator
+
+    def manageable(user_id):
+        target = db().execute("SELECT * FROM users WHERE id=?",(user_id,)).fetchone()
+        if not target or target["owner"] or not (g.user["owner"] or
+                 (target["role"]=="student" and target["created_by"]==g.user["id"])):
+            abort(403)
+        return target
+
+    def dashboard(code=None, target_name=None):
+        rows = db().execute("""SELECT u.id,u.name,u.role,u.username,i.expires_at,i.used_at,
+                               p.status AS password_status,p.approved_at
+                               FROM users u LEFT JOIN invitations i ON i.user_id=u.id
+                               LEFT JOIN password_requests p ON p.user_id=u.id
+                               WHERE u.owner=0 AND (?=1 OR (u.created_by=? AND u.role='student'))
+                               ORDER BY u.id DESC""",(g.user["owner"],g.user["id"])).fetchall()
+        return render_template("app.html", page="teacher", users=rows, code=code,
+                               target_name=target_name, now=now())
+
+    @app.get("/")
+    def home():
+        if not g.user:
+            return redirect(url_for("sign_in"))
+        if g.user["role"]=="teacher":
+            return dashboard()
+        return render_template("app.html",page="student")
+
+    @app.route("/login",methods=["GET","POST"])
+    def sign_in():
+        if g.user:
+            return redirect(url_for("home"))
+        if request.method=="POST":
+            username=request.form.get("username","").strip()
+            password=request.form.get("password","")
+            rate_limit("login",username.lower())
+            user=db().execute("SELECT * FROM users WHERE username=?",(username,)).fetchone()
+            # Always perform a password hash verification for bounded input.
+            if len(password)<=128 and check_password_hash(
+                user["password_hash"] if user else dummy_hash,password):
+                if user:
+                    login(user)
+                    audit("login",user["id"],user["id"])
+                    db().commit()
+                    return redirect(url_for("home"))
+            flash("Incorrect username or password.")
+        return render_template("app.html",page="login")
+
+    dummy_hash = generate_password_hash(secrets.token_urlsafe(32))
+
+    @app.route("/activate",methods=["GET","POST"])
+    def activate():
+        if g.user:
+            return redirect(url_for("home"))
+        if request.method=="POST":
+            code=request.form.get("code","").strip()
+            username=request.form.get("username","").strip()
+            password=request.form.get("password","")
+            rate_limit("activate",code)
+            if not valid_credentials(username,password) or password!=request.form.get("confirm"):
+                flash("Use a valid username and matching 12–128 character passwords.")
+            else:
+                digest=code_digest(code)
+                hashed=generate_password_hash(password)
+                con=db()
+                con.execute("BEGIN IMMEDIATE")
+                invite=con.execute("""SELECT i.user_id FROM invitations i JOIN users u ON u.id=i.user_id
+                    WHERE digest=? AND used_at IS NULL AND expires_at>? AND u.username IS NULL""",
+                    (digest,now())).fetchone()
+                if not invite:
+                    con.rollback()
+                    flash("Invalid, expired or already used activation code.")
+                else:
+                    try:
+                        uid=invite["user_id"]
+                        con.execute("UPDATE users SET username=?,password_hash=? WHERE id=?",
+                                    (username,hashed,uid))
+                        con.execute("UPDATE invitations SET used_at=? WHERE user_id=?",(now(),uid))
+                        audit("activated",uid,uid)
+                        con.commit()
+                    except sqlite3.IntegrityError:
+                        con.rollback()
+                        flash("Username unavailable. Choose another.")
+                    else:
+                        user=con.execute("SELECT * FROM users WHERE id=?",(uid,)).fetchone()
+                        login(user)
+                        return redirect(url_for("home"))
+        return render_template("app.html",page="activate")
+
+    @app.post("/logout")
+    @require()
+    def logout():
+        session.clear()
+        return redirect(url_for("sign_in"))
+
+    @app.post("/people")
+    @require("teacher")
+    def create_person():
+        name=request.form.get("name","").strip()
+        role=request.form.get("role","student")
+        if not 1<=len(name)<=80 or role not in ("student","teacher"):
+            abort(400)
+        if role=="teacher" and not g.user["owner"]:
+            abort(403)
+        con=db()
+        con.execute("BEGIN IMMEDIATE")
+        uid=con.execute("INSERT INTO users(name,role,created_by,created_at) VALUES(?,?,?,?)",
+                        (name,role,g.user["id"],now())).lastrowid
+        code=new_code(uid)
+        audit("invited",uid)
+        con.commit()
+        return dashboard(code,name)
+
+    @app.post("/people/<int:uid>/regenerate")
+    @require("teacher")
+    def regenerate(uid):
+        con=db()
+        con.execute("BEGIN IMMEDIATE")
+        target=manageable(uid)
+        if target["username"]:
+            con.rollback()
+            abort(409)
+        code=new_code(uid)
+        audit("code_regenerated",uid)
+        con.commit()
+        return dashboard(code,target["name"])
+
+    @app.get("/account")
+    @require()
+    def account():
+        row=db().execute("SELECT * FROM password_requests WHERE user_id=?",(g.user["id"],)).fetchone()
+        allowed=bool(g.user["owner"] or (row and row["status"]=="approved" and row["approved_at"]>now()-86400))
+        return render_template("app.html",page="account",pw_request=row,allowed=allowed)
+
+    @app.post("/account/request")
+    @require()
+    def password_request():
+        if g.user["owner"]:
+            abort(400)
+        con=db()
+        con.execute("BEGIN IMMEDIATE")
+        row=con.execute("SELECT * FROM password_requests WHERE user_id=?",(g.user["id"],)).fetchone()
+        if not row or row["status"] not in ("pending","approved") or (
+            row["status"]=="approved" and row["approved_at"]<=now()-86400):
+            con.execute("""INSERT INTO password_requests VALUES(?,'pending',?,NULL)
+              ON CONFLICT(user_id) DO UPDATE SET status='pending',requested_at=excluded.requested_at,approved_at=NULL""",
+              (g.user["id"],now()))
+            audit("password_requested",g.user["id"])
+        con.commit()
+        return redirect(url_for("account"))
+
+    @app.post("/people/<int:uid>/password/<decision>")
+    @require("teacher")
+    def decide_password(uid,decision):
+        if decision not in ("approve","deny"):
+            abort(400)
+        con=db()
+        con.execute("BEGIN IMMEDIATE")
+        manageable(uid)
+        result=con.execute("""UPDATE password_requests SET status=?,approved_at=?
+                            WHERE user_id=? AND status='pending'""",
+                           ("approved" if decision=="approve" else "denied",
+                            now() if decision=="approve" else None,uid))
+        if result.rowcount:
+            audit("password_"+decision,uid)
+        con.commit()
+        return redirect(url_for("home"))
+
+    @app.post("/account/change")
+    @require()
+    def change_password():
+        uid=g.user["id"]
+        rate_limit("password",str(uid))
+        current=request.form.get("current","")
+        password=request.form.get("password","")
+        if len(current)>128 or not 12<=len(password)<=128 or password!=request.form.get("confirm"):
+            flash("Check your current password and new password confirmation.")
+            return redirect(url_for("account"))
+        con=db()
+        con.execute("BEGIN IMMEDIATE")
+        user=con.execute("SELECT * FROM users WHERE id=?",(uid,)).fetchone()
+        approval=con.execute("SELECT * FROM password_requests WHERE user_id=?",(uid,)).fetchone()
+        if user["version"]!=session.get("version") or not (user["owner"] or (
+           approval and approval["status"]=="approved" and approval["approved_at"]>now()-86400)):
+            con.rollback()
+            abort(403)
+        if not check_password_hash(user["password_hash"],current):
+            con.rollback()
+            flash("Incorrect current password.")
+            return redirect(url_for("account"))
+        con.execute("UPDATE users SET password_hash=?,version=version+1 WHERE id=?",
+                    (generate_password_hash(password),uid))
+        if not user["owner"]:
+            con.execute("UPDATE password_requests SET status='used' WHERE user_id=?",(uid,))
+        audit("password_changed",uid)
+        con.commit()
+        login(con.execute("SELECT * FROM users WHERE id=?",(uid,)).fetchone())
+        flash("Password changed. Other sessions are invalidated.")
+        return redirect(url_for("account"))
+
+    @app.cli.command("init-db")
+    def init_command():
+        init_db()
+        click.echo("Database initialized.")
+
+    @app.cli.command("create-owner")
+    @click.option("--name",prompt=True,default="Teacher")
+    @click.option("--username",prompt=True)
+    @click.password_option()
+    def create_owner(name,username,password):
+        if not valid_credentials(username,password) or not 1<=len(name.strip())<=80:
+            raise click.ClickException("Invalid name, username or password (minimum 12 characters).")
+        init_db()
+        con=db()
+        try:
+            con.execute("INSERT INTO users(name,role,owner,username,password_hash,created_at) VALUES(?,'teacher',1,?,?,?)",
+                        (name.strip(),username,generate_password_hash(password),now()))
+            con.commit()
+        except sqlite3.IntegrityError:
+            con.rollback()
+            raise click.ClickException("Owner already exists or username unavailable.")
+        click.echo("Owner account created.")
+
+    return app
