@@ -141,7 +141,7 @@ with tempfile.TemporaryDirectory() as tmp:
             shot("14-pet-feeding")
             go("/learn/inventory")
             expect(page.locator(".shop-item[data-id=pet_dragon]")).to_be_visible()
-            expect(page.locator(".back-control")).to_have_attribute("href","/learn/avatar/2")
+            expect(page.locator(".back-control")).to_have_attribute("href","/learn/shop")
             assert not errors,errors
             ctx.close()
             teacher=browser.new_context(viewport={"width":1280,"height":900},color_scheme="light")
