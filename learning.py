@@ -270,4 +270,6 @@ def register_learning(app, db, require):
         if not data: abort(404)
         return send_file(io.BytesIO(data),mimetype="image/png",max_age=0)
 
+    from practice import register_practice
+    register_practice(bp,db,require,deck)
     app.register_blueprint(bp)

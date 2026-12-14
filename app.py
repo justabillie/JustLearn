@@ -9,6 +9,7 @@ from pathlib import Path
 import hashlib
 import hmac
 from learning import SCHEMA as LEARNING_SCHEMA, register_learning
+from practice import SCHEMA as PRACTICE_SCHEMA
 
 import click
 from flask import (Flask, abort, flash, g, redirect, render_template,
@@ -88,7 +89,7 @@ def create_app(config=None):
             g.db.close()
 
     def init_db():
-        db().executescript(SCHEMA + LEARNING_SCHEMA)
+        db().executescript(SCHEMA + LEARNING_SCHEMA + PRACTICE_SCHEMA)
         db().commit()
 
     def audit(action, target=None, actor=None):
