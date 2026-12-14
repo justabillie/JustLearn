@@ -114,7 +114,8 @@ def register_practice(bp,db,require,deck):
             count=min(pref["target"],len(eligible))
             if s:
                 count=db().execute("SELECT COUNT(*) FROM practice_items WHERE session_id=?",(s["id"],)).fetchone()[0]
-            summaries.append(dict(level=level,pref=pref,count=count,session=s,streak=streak(uid(),level)))
+            done=db().execute("SELECT COUNT(*) FROM practice_items WHERE session_id=? AND answer IN (0,1)",(s["id"],)).fetchone()[0] if s else 0
+            summaries.append(dict(level=level,pref=pref,count=count,done=done,session=s,streak=streak(uid(),level)))
         return page("review",summaries=summaries,day=today())
 
     @bp.post("/review/<level>/settings")
@@ -130,7 +131,7 @@ def register_practice(bp,db,require,deck):
           DO UPDATE SET target=excluded.target,reminder=excluded.reminder,reminder_time=excluded.reminder_time""",
           (uid(),level,target,int(request.form.get("reminder")=="1"),reminder_time))
         db().commit()
-        return redirect(url_for("learning.review"))
+        return redirect(url_for("learning.index",tab="review"))
 
     @bp.post("/review/<level>/start")
     @require("student")
@@ -254,3 +255,5 @@ def register_practice(bp,db,require,deck):
            FROM practice_sessions s JOIN practice_items i ON i.session_id=s.id JOIN decks d ON d.id=i.deck_id
            WHERE s.student_id=? GROUP BY s.id,d.id""",(student_id,)).fetchall()
         return page("activity",student=student,rows=rows,breakdown=breakdown,timestamp=timestamp)
+
+    return review

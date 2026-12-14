@@ -53,7 +53,11 @@ class CurriculumTests(unittest.TestCase):
         self.activate(self.student,self.invite())
         self.import_fixture()
         self.post(self.owner,"/learn/courses/1/enroll",student_id=2)
-        self.assertIn(b"Locked",self.student.get("/learn/lessons/1").data)
+        data=self.student.get("/learn/lessons/1").data
+        self.assertIn(b"Locked",data)
+        self.assertIn(b"path-step is-current",data)
+        self.assertIn(b"path-step is-locked",data)
+        self.assertIn(b"Daily review",self.student.get("/learn/?tab=review").data)
         self.assertEqual(self.student.get("/learn/decks/1",follow_redirects=True).status_code,200)
         self.assertEqual(self.student.get("/learn/decks/2").status_code,403)
         self.assertEqual(self.post(self.student,"/learn/decks/2/practice",filter="all").status_code,403)

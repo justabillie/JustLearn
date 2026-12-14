@@ -237,7 +237,14 @@ def create_app(config=None):
         streak=0
         while day.isoformat() in days:
             streak+=1;day-=timedelta(days=1)
-        return render_template("app.html",page="student",notices=build_notices(con,uid),home_levels=levels,home_level=level,home_total=total,home_studied=studied,home_target=target,home_done=done,home_review=rev,home_xp=earned,home_streak=streak,home_date=datetime.now(ZONE).strftime("%A, %d %B"))
+        from curriculum import unlocked_sql
+        next_set=con.execute(f"""SELECT d.id,d.title,d.category,l.id lesson_id FROM decks d JOIN lessons l ON l.id=d.lesson_id
+            JOIN courses c ON c.id=l.course_id JOIN enrollments e ON e.course_id=c.id
+            LEFT JOIN deck_sequence seq ON seq.deck_id=d.id
+            WHERE e.student_id=? AND c.level=? AND c.published=1 AND d.published=1
+            AND NOT EXISTS(SELECT 1 FROM studied_decks sd WHERE sd.student_id=e.student_id AND sd.deck_id=d.id)
+            AND {unlocked_sql("d.id","e.student_id")} ORDER BY l.position,COALESCE(seq.position,d.id),d.id LIMIT 1""",(uid,level)).fetchone()
+        return render_template("app.html",page="student",next_set=next_set,notices=build_notices(con,uid),home_levels=levels,home_level=level,home_total=total,home_studied=studied,home_target=target,home_done=done,home_review=rev,home_xp=earned,home_streak=streak,home_date=datetime.now(ZONE).strftime("%A, %d %B"))
 
     @app.get("/people")
     @require("teacher")

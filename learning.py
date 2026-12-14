@@ -1,6 +1,6 @@
 """Phase 2: scoped course and generic flashcard authoring."""
 import io
-from curriculum import is_unlocked
+from curriculum import is_unlocked, unlocked_sql
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, send_file, url_for
 from PIL import Image, ImageOps, UnidentifiedImageError
 
@@ -104,6 +104,14 @@ def register_learning(app, db, require):
                 (g.user["owner"],g.user["id"])).fetchall()
         else:
             rows=db().execute("SELECT c.* FROM courses c JOIN enrollments e ON e.course_id=c.id WHERE e.student_id=? AND c.published=1 ORDER BY c.level DESC,c.id",(g.user["id"],)).fetchall()
+        if g.user["role"]=="student":
+            if request.args.get("tab")=="review":
+                return review_view()
+            con=db();student=g.user["id"]
+            rows=[dict(c,**dict(con.execute("""SELECT COUNT(d.id) total,COUNT(sd.deck_id) done
+                FROM lessons l JOIN decks d ON d.lesson_id=l.id AND d.published=1
+                LEFT JOIN studied_decks sd ON sd.deck_id=d.id AND sd.student_id=?
+                WHERE l.course_id=?""",(student,c["id"])).fetchone())) for c in rows]
         return page("index",courses=rows)
 
     @bp.post("/courses")
@@ -135,6 +143,10 @@ def register_learning(app, db, require):
                 WHERE student_id=u.id AND course_id=?) AS enrolled FROM users u
                 WHERE u.role='student' AND (?=1 OR u.created_by=?) AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id) ORDER BY u.name,u.id""",
                 (cid,g.user["owner"],g.user["id"])).fetchall()
+        if g.user["role"]=="student":
+            lessons=[dict(l,**dict(db().execute("""SELECT COUNT(d.id) total,COUNT(sd.deck_id) done
+                 FROM decks d LEFT JOIN studied_decks sd ON sd.deck_id=d.id AND sd.student_id=?
+                 WHERE d.lesson_id=? AND d.published=1""",(g.user["id"],l["id"])).fetchone())) for l in lessons]
         return page("course",course=c,lessons=lessons,students=students)
 
     @bp.post("/courses/<int:cid>/edit")
@@ -254,6 +266,13 @@ def register_learning(app, db, require):
         teacher=g.user["role"]=="teacher"
         sequence={r["deck_id"]:r["position"] for r in db().execute("SELECT deck_id,position FROM deck_sequence WHERE lesson_id=?",(lid,))}
         decks=[dict(r,sequence=sequence.get(r["id"]),locked=not teacher and not is_unlocked(db(),r["id"],g.user["id"]),complete=not teacher and bool(db().execute("SELECT 1 FROM studied_decks WHERE student_id=? AND deck_id=?",(g.user["id"],r["id"])).fetchone())) for r in rows]
+        if not teacher:
+            reviewed=dict(db().execute("""SELECT ca.deck_id,COUNT(*) FROM cards ca JOIN card_progress cp ON cp.card_id=ca.id
+                 JOIN decks d ON d.id=ca.deck_id WHERE d.lesson_id=? AND cp.student_id=? GROUP BY ca.deck_id""",(lid,g.user["id"])).fetchall())
+            current=next((d["id"] for d in decks if not d["locked"] and not d["complete"]),None)
+            for d in decks:
+                d["reviewed"]=reviewed.get(d["id"],0)
+                d["current"]=d["id"]==current
         return page("lesson",lesson=l,course=c,decks=decks,category_kind=kind,revision=rule["revision"] if rule else 1)
 
     @bp.post("/lessons/<int:lid>/edit")
@@ -362,7 +381,7 @@ def register_learning(app, db, require):
         return send_file(io.BytesIO(data),mimetype="image/png",max_age=0)
 
     from practice import register_practice
-    register_practice(bp,db,require,deck)
+    review_view=register_practice(bp,db,require,deck)
     from assessment import register_assessment
     register_assessment(bp,db,require,course,value,image)
     from rewards import register_rewards
