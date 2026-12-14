@@ -11,7 +11,7 @@ import hmac
 from learning import SCHEMA as LEARNING_SCHEMA, register_learning
 from practice import SCHEMA as PRACTICE_SCHEMA
 from assessment import SCHEMA as ASSESSMENT_SCHEMA
-from rewards import SCHEMA as REWARD_SCHEMA, seed as seed_rewards, appearance_for, saved_avatar, avatar_expiry, badges_for, spent_xp
+from rewards import SCHEMA as REWARD_SCHEMA, seed as seed_rewards, appearance_for, saved_avatar, avatar_expiry, badges_for, spent_xp, needs_starter, ensure_starter
 from notices import build_notices
 
 import click
@@ -158,6 +158,13 @@ def create_app(config=None):
                 abort(400)
         if "csrf" not in session:
             session["csrf"] = secrets.token_urlsafe(32)
+        # Backfill activated sessions even if a student was created/imported after init-db.
+        if g.user and g.user["role"]=="student":
+            con=db()
+            if needs_starter(con,g.user["id"]):
+                con.execute("BEGIN IMMEDIATE")
+                ensure_starter(con,g.user["id"])
+                con.commit()
 
     @app.after_request
     def headers(response):
@@ -343,6 +350,7 @@ def create_app(config=None):
                         con.execute("UPDATE users SET username=?,password_hash=? WHERE id=?",
                                     (username,hashed,uid))
                         con.execute("UPDATE invitations SET used_at=? WHERE user_id=?",(now(),uid))
+                        ensure_starter(con,uid)
                         audit("activated",uid,uid)
                         con.commit()
                     except sqlite3.IntegrityError:

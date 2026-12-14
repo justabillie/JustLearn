@@ -1,5 +1,6 @@
 import unittest
 import sqlite3
+from unittest.mock import patch
 import test_learning
 from rewards import pet_growth
 
@@ -18,33 +19,47 @@ class RewardTests(unittest.TestCase):
             c.execute("INSERT INTO xp_spending(student_id,item_id,amount,spent) VALUES(2,'beret',120,0)")
         self.assertEqual(self.student.get("/learn/shop").status_code,200)
         self.assertEqual(self.post(self.student,"/learn/shop/beret/buy").status_code,404)
-        self.post(self.student,"/learn/shop/pet_kitten/buy")
-        self.post(self.student,"/learn/shop/pet_kitten/buy")
+        self.post(self.student,"/learn/shop/pet_puppy/buy")
+        self.post(self.student,"/learn/shop/pet_puppy/buy")
         self.post(self.student,"/learn/shop/rotate7/buy")
         self.post(self.student,"/learn/shop/rotate7/buy")
         self.assertEqual(self.student.get("/learn/avatar/2").status_code,200)
         self.assertEqual(self.post(self.student,"/learn/shop/crown/equip").status_code,403)
         with sqlite3.connect(self.path) as c:
             from rewards import spent_xp
-            self.assertEqual(spent_xp(c,2),700)
+            self.assertEqual(spent_xp(c,2),730)
             self.assertEqual(c.execute("SELECT SUM(amount) FROM learning_xp").fetchone()[0],1000)
-            self.assertEqual(c.execute("SELECT SUM(amount) FROM xp_spending").fetchone()[0],820)
-            self.assertEqual(c.execute("SELECT COUNT(*) FROM reward_inventory").fetchone()[0],1)
+            self.assertEqual(c.execute("SELECT SUM(amount) FROM xp_spending").fetchone()[0],850)
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM reward_inventory").fetchone()[0],2)
         self.assertEqual(self.student.get("/learn/notifications").status_code,200)
 
-    def test_starter_free_once_and_legacy_appearance_retired(self):
-        self.activate(self.student,self.invite())
+    def test_random_starter_on_activation_no_xp_and_idempotent(self):
+        with patch("rewards.secrets.choice",return_value="pet_corgi") as choose:
+            self.activate(self.student,self.invite())
+            choose.assert_called_once_with(("pet_kitten","pet_corgi","pet_bunny"))
         self.assertEqual(self.student.get("/learn/avatar/customize").status_code,302)
-        self.assertEqual(self.post(self.student,"/learn/pets/adopt/pet_dragon").status_code,404)
-        self.assertEqual(self.post(self.student,"/learn/pets/adopt/pet_kitten").status_code,302)
-        self.assertEqual(self.post(self.student,"/learn/pets/adopt/pet_corgi").status_code,302)
-        self.assertEqual(self.post(self.owner,"/learn/pets/adopt/pet_bunny").status_code,403)
+        for path in ("/","/learn/shop","/learn/pets","/learn/avatar/2"):
+            self.assertIn(b"pet_corgi",self.student.get(path).data)
         with sqlite3.connect(self.path) as c:
-            self.assertEqual(c.execute("SELECT item_id FROM reward_inventory").fetchall(),[("pet_kitten",)])
+            from rewards import seed
+            seed(c);seed(c)
+            self.assertEqual(c.execute("SELECT item_id FROM reward_inventory").fetchall(),[("pet_corgi",)])
             self.assertEqual(c.execute("SELECT COUNT(*) FROM xp_spending").fetchone()[0],0)
+            self.assertEqual(c.execute("SELECT shown FROM pet_display").fetchone()[0],1)
         self.assertIn(b"Baby",self.student.get("/learn/pets").data)
-        self.assertIn(b"pet_kitten",self.student.get("/learn/avatar/2").data)
         self.assertNotIn(b'Appearance</span>',self.student.get("/learn/avatar/2").data)
+
+    def test_backfill_existing_student_without_pet(self):
+        self.activate(self.student,self.invite())
+        with sqlite3.connect(self.path) as c:
+            for table in ("pet_progress","pet_display","reward_inventory"):
+                c.execute("DELETE FROM "+table+" WHERE student_id=2")
+        with patch("rewards.secrets.choice",return_value="pet_bunny"):
+            response=self.student.get("/learn/shop")
+        self.assertIn(b"pet_bunny",response.data)
+        with sqlite3.connect(self.path) as c:
+            self.assertEqual(c.execute("SELECT item_id FROM reward_inventory").fetchall(),[("pet_bunny",)])
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM xp_spending").fetchone()[0],0)
 
     def test_theme_cookie_precedes_css(self):
         self.student.set_cookie("jl_theme","light")

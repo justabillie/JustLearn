@@ -1,5 +1,6 @@
 """XP wallet, modular avatars, visual shop and scoped peer greetings."""
 import time
+import secrets
 from flask import abort, flash, g, redirect, render_template, request, url_for
 
 SCHEMA="""
@@ -172,6 +173,22 @@ CATALOG=[
 ("rotate7","3D view · 7 days","Access",350,"You and classmates can rotate your avatar for seven days."),
 ]
 def now():return int(time.time())
+def needs_starter(con,student_id):
+    return bool(con.execute("""SELECT 1 FROM users u WHERE u.id=? AND u.role='student'
+        AND u.username IS NOT NULL AND NOT EXISTS(SELECT 1 FROM reward_inventory i
+        JOIN reward_catalog r ON r.id=i.item_id WHERE i.student_id=u.id AND r.category='Pet')""",
+        (student_id,)).fetchone())
+
+def ensure_starter(con,student_id):
+    """Grant once to an activated student with no owned pet. Caller owns write transaction."""
+    if not needs_starter(con,student_id):
+        return None
+    item_id=secrets.choice(STARTER_IDS)
+    con.execute("INSERT INTO reward_inventory VALUES(?,?,?)",(student_id,item_id,now()))
+    con.execute("INSERT OR IGNORE INTO pet_progress VALUES(?,?,0)",(student_id,item_id))
+    con.execute("INSERT OR IGNORE INTO pet_display(student_id,item_id) VALUES(?,?)",(student_id,item_id))
+    return item_id
+
 def seed(con):
     con.executemany("INSERT OR IGNORE INTO reward_catalog(id,name,category,price,description) VALUES(?,?,?,?,?)",CATALOG)
     # Idempotent upgrade: preserve ownership and affection, show all existing companions.
@@ -183,6 +200,8 @@ def seed(con):
         WHERE EXISTS(SELECT 1 FROM avatar_equipped e WHERE e.student_id=pet_display.student_id
           AND e.category='Pet' AND e.item_id=pet_display.item_id)""")
     con.execute("DELETE FROM avatar_equipped WHERE category IN ('Pet','PetGear')")
+    for row in con.execute("SELECT id FROM users WHERE role='student' AND username IS NOT NULL").fetchall():
+        ensure_starter(con,row["id"])
 def register_rewards(bp,db,require):
     def uid():return g.user["id"]
     def page(view,**kw):return render_template("app.html",page="rewards",view=view,**kw)
@@ -210,20 +229,6 @@ def register_rewards(bp,db,require):
         # Keep the old URL as a safe redirect; legacy appearance data is retained.
         return redirect(url_for("learning.pets"))
 
-    @bp.post("/pets/adopt/<item_id>")
-    @require("student")
-    def adopt_pet(item_id):
-        if item_id not in STARTER_IDS: abort(404)
-        con=db();con.execute("BEGIN IMMEDIATE")
-        if con.execute("""SELECT 1 FROM reward_inventory i JOIN reward_catalog r ON r.id=i.item_id
-          WHERE i.student_id=? AND r.category='Pet'""",(uid(),)).fetchone():
-            con.rollback();flash("You already have a companion.");return redirect(url_for("learning.pets"))
-        con.execute("INSERT INTO reward_inventory VALUES(?,?,?)",(uid(),item_id,now()))
-        con.execute("INSERT INTO pet_progress VALUES(?,?,0)",(uid(),item_id))
-        con.execute("INSERT INTO pet_display(student_id,item_id) VALUES(?,?)",(uid(),item_id))
-        con.commit();flash("Welcome your new companion!")
-        return redirect(url_for("learning.pets"))
-
     @bp.get("/inventory")
     @require("student")
     def inventory():
@@ -249,7 +254,7 @@ def register_rewards(bp,db,require):
         if target and not target["shown"]:
             eq["pets"].append(dict(id=target["id"],level=target["level"],gear=target["gear_id"],growth=target["growth"],age_days=target["age_days"],stage=target["stage"]))
         return page("pets",equipped=eq,expiry=expiry,now=now(),companions=companions,food=food,gear=gear,
-                    fed=fed if any(p["id"]==fed for p in companions) else "",fed_food=fed_food,starters=[r for r in con.execute("SELECT * FROM reward_catalog WHERE category='Pet' ORDER BY name") if r["id"] in STARTER_IDS])
+                    fed=fed if any(p["id"]==fed for p in companions) else "",fed_food=fed_food)
 
     @bp.post("/pets/<pet_id>/gear")
     @require("student")
