@@ -12,11 +12,11 @@ class AuthTests(unittest.TestCase):
         self.app=create_app({"TESTING":True,"SECRET_KEY":"x"*64,"DATABASE":self.path})
         runner=self.app.test_cli_runner()
         self.assertEqual(runner.invoke(args=["init-db"]).exit_code,0)
-        res=runner.invoke(args=["create-owner","--name","Owner","--username","owner","--password","owner-password-123"])
+        res=runner.invoke(args=["create-owner","--name","Owner","--username","owner","--password","owner123"])
         self.assertEqual(res.exit_code,0,res.output)
         self.owner=self.app.test_client()
         self.student=self.app.test_client()
-        self.post(self.owner,"/login",username="owner",password="owner-password-123")
+        self.post(self.owner,"/login",username="owner",password="owner123")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -38,14 +38,14 @@ class AuthTests(unittest.TestCase):
         return self.code(response)
 
     def activate(self,client,code,username="learner"):
-        return self.post(client,"/activate",code=code,username=username,password="student-password-123",confirm="student-password-123")
+        return self.post(client,"/activate",code=code,username=username,password="study123",confirm="study123")
 
     def test_invite_login_and_reuse(self):
         code=self.invite()
         self.assertEqual(self.activate(self.student,code).status_code,302)
         second=self.app.test_client()
         self.assertIn(b"already used",self.activate(second,code,"another").data)
-        self.assertEqual(self.post(second,"/login",username="learner",password="student-password-123").status_code,302)
+        self.assertEqual(self.post(second,"/login",username="learner",password="study123").status_code,302)
         self.assertIn(b"STUDENT WORKSPACE",second.get("/").data)
         self.assertEqual(self.post(self.student,"/people",name="Invalid",role="teacher").status_code,403)
 
@@ -64,8 +64,8 @@ class AuthTests(unittest.TestCase):
     def test_password_approval_and_other_session(self):
         self.activate(self.student,self.invite())
         other=self.app.test_client()
-        self.post(other,"/login",username="learner",password="student-password-123")
-        fields=dict(current="student-password-123",password="changed-password-123",confirm="changed-password-123")
+        self.post(other,"/login",username="learner",password="study123")
+        fields=dict(current="study123",password="change12",confirm="change12")
         self.assertEqual(self.post(self.student,"/account/change",**fields).status_code,403)
         self.post(self.student,"/account/request")
         self.post(self.owner,"/people/2/password/approve")
@@ -81,6 +81,20 @@ class AuthTests(unittest.TestCase):
         self.assertEqual(self.post(teacher,"/people/2/regenerate").status_code,403)
         self.assertEqual(self.post(teacher,"/people",name="No",role="teacher").status_code,403)
         self.assertEqual(self.post(teacher,"/people",name="Own learner",role="student").status_code,200)
+
+    def test_seven_character_password_rejected(self):
+        code=self.invite()
+        short=self.post(self.student,"/activate",code=code,username="learner",password="study12",confirm="study12")
+        self.assertEqual(short.status_code,200)
+        self.assertIn("8–128",short.get_data(as_text=True))
+        self.assertEqual(self.activate(self.student,code).status_code,302)
+        self.post(self.student,"/account/request")
+        self.post(self.owner,"/people/2/password/approve")
+        response=self.post(self.student,"/account/change",current="study123",password="change1",confirm="change1",)
+        self.assertEqual(response.status_code,302)
+        self.assertIn(b"8",self.student.get("/account").data)
+        other=self.app.test_client()
+        self.assertEqual(self.post(other,"/login",username="learner",password="study123").status_code,302)
 
     def test_username_conflict_does_not_consume_code(self):
         code=self.invite()
