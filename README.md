@@ -43,3 +43,6 @@ The approved 学 branding-board crops are integrated directly (compact WebP logo
 
 ## Compact appearance update
 Run init-db once after pulling (additive avatar_appearance table). Basic avatar appearance is free and persists by student ID; gender presentation, six skin tones, nine hairstyles, eight hair colors, and height/body sliders (80–120%) are independent of accessory ownership and XP. All hair styles are available for all genders. Accessories, paid animations and public 3D passes still use the existing wallet. Local theme is initialized synchronously before CSS with a cookie fallback, default light, and storage sync across tabs. Navigation uses crisp vector icons rather than raster sprites. Character geometry remains procedural WebGL, not a generated sculpt.
+
+## Permanent student deletion
+Run init-db after pulling. People > Delete account (or Archived students > Delete) opens a confirmation page. Permanent deletion removes that student's account and all dependent learning, assessment, XP and avatar records, and invalidates old sessions/codes. Other students and course content are preserved. Retired numeric IDs and opaque creation tokens prevent stale session and form replay; an anonymous teacher deletion event is retained. Database backups are not automatically erased. Use Archive for reversible access removal.

@@ -29,3 +29,5 @@ body{font-size:14px;line-height:1.45;letter-spacing:0}.top{max-width:820px;paddi
 @media(max-width:350px){main,.top{padding-left:11px;padding-right:11px}.shop-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.swatch-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 
 .appearance-form fieldset,.appearance-form label{scroll-margin-top:230px;scroll-margin-bottom:75px}.header-tools .icon-button{position:relative}.header-tools .icon-button::before{content:'';position:absolute;inset:-4px}.category-chip{min-height:36px}.appearance-actions{padding-bottom:7px}
+
+.danger-link{color:var(--red);margin-top:8px}.danger-button{color:var(--red);background:var(--red-bg);border:1px solid var(--red);font-weight:700}.enroll-row:has(.danger-link){flex-wrap:wrap}.person .danger-link{margin-left:6px}

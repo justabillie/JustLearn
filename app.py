@@ -53,6 +53,13 @@ CREATE TABLE IF NOT EXISTS person_submissions (
  actor_id INTEGER NOT NULL REFERENCES users(id), token TEXT NOT NULL,
  user_id INTEGER NOT NULL REFERENCES users(id), PRIMARY KEY(actor_id,token)
 );
+CREATE TABLE IF NOT EXISTS retired_user_ids (
+ id INTEGER PRIMARY KEY
+);
+CREATE TABLE IF NOT EXISTS retired_person_tokens (
+ actor_id INTEGER NOT NULL REFERENCES users(id), token TEXT NOT NULL,
+ PRIMARY KEY(actor_id,token)
+);
 CREATE TABLE IF NOT EXISTS rate_limits (
  scope TEXT PRIMARY KEY, bucket INTEGER NOT NULL, count INTEGER NOT NULL
 );
@@ -343,7 +350,7 @@ def create_app(config=None):
         if not re.fullmatch(r"[A-Za-z0-9_-]{20,80}",token):
             con.rollback()
             abort(400)
-        prior=con.execute("SELECT user_id FROM person_submissions WHERE actor_id=? AND token=?",(g.user["id"],token)).fetchone()
+        prior=con.execute("SELECT 1 FROM person_submissions WHERE actor_id=? AND token=? UNION ALL SELECT 1 FROM retired_person_tokens WHERE actor_id=? AND token=?",(g.user["id"],token,g.user["id"],token)).fetchone()
         if prior:
             con.rollback()
             flash("This account was already created. Use Generate new code if needed.")
@@ -355,8 +362,9 @@ def create_app(config=None):
             con.rollback()
             flash("A person with this display name already exists. Use the existing account, or explicitly confirm that this is a different person.")
             return redirect(url_for("people"))
-        uid=con.execute("INSERT INTO users(name,role,created_by,created_at) VALUES(?,?,?,?)",
-                        (name,role,g.user["id"],now())).lastrowid
+        uid=con.execute("SELECT COALESCE(MAX(id),0)+1 FROM (SELECT id FROM users UNION ALL SELECT id FROM retired_user_ids)").fetchone()[0]
+        con.execute("INSERT INTO users(id,name,role,created_by,created_at) VALUES(?,?,?,?,?)",
+                    (uid,name,role,g.user["id"],now()))
         con.execute("INSERT INTO person_submissions VALUES(?,?,?)",(g.user["id"],token,uid))
         code=new_code(uid)
         audit("invited",uid)
@@ -394,6 +402,43 @@ def create_app(config=None):
             con.execute("DELETE FROM archived_students WHERE user_id=?",(uid,))
         audit("student_"+action,uid)
         con.commit()
+        return redirect(url_for("people"))
+
+    @app.route("/people/<int:uid>/delete",methods=["GET","POST"])
+    @require("teacher")
+    def delete_student(uid):
+        con=db()
+        if request.method=="POST":
+            con.execute("BEGIN IMMEDIATE")
+        target=manageable(uid)
+        if target["role"]!="student":
+            abort(403)
+        if request.method=="GET":
+            return render_template("app.html",page="delete_student",target=target)
+        if request.form.get("confirm")!="1":
+            abort(400)
+        # Preserve only non-identifying retired identifiers, preventing old cookies
+        # or replayed creation forms from attaching to a newly created account.
+        con.execute("INSERT INTO retired_user_ids VALUES(?)",(uid,))
+        con.execute("INSERT OR IGNORE INTO retired_person_tokens SELECT actor_id,token FROM person_submissions WHERE user_id=? AND actor_id<>?",(uid,uid))
+        con.execute("DELETE FROM retired_person_tokens WHERE actor_id=?",(uid,))
+        con.execute("DELETE FROM practice_items WHERE session_id IN (SELECT id FROM practice_sessions WHERE student_id=?)",(uid,))
+        con.execute("""DELETE FROM notice_reads WHERE notice_key IN
+            (SELECT 'greet:' || id FROM greetings WHERE sender=? OR recipient=?)""",(uid,uid))
+        con.execute("DELETE FROM greetings WHERE sender=? OR recipient=?",(uid,uid))
+        # Explicit, dependency-ordered cleanup; shared teaching content is untouched.
+        for table in ("practice_sessions","card_progress","studied_decks","level_preferences",
+                      "attempts","submissions","learning_xp","xp_spending","avatar_equipped",
+                      "reward_inventory","avatar_access","avatar_appearance","notice_reads","enrollments"):
+            con.execute("DELETE FROM "+table+" WHERE student_id=?",(uid,))
+        for table in ("invitations","password_requests","archived_students"):
+            con.execute("DELETE FROM "+table+" WHERE user_id=?",(uid,))
+        con.execute("DELETE FROM person_submissions WHERE user_id=? OR actor_id=?",(uid,uid))
+        con.execute("DELETE FROM audit WHERE target_id=? OR actor_id=?",(uid,uid))
+        con.execute("DELETE FROM users WHERE id=? AND role='student'",(uid,))
+        audit("student_deleted")
+        con.commit()
+        flash("Student account permanently deleted.")
         return redirect(url_for("people"))
 
     @app.get("/account")
