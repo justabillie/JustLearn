@@ -1,6 +1,6 @@
 """XP wallet, modular avatars, visual shop and scoped peer greetings."""
 import time
-import secrets
+from secrets import choice as choose_starter
 from flask import abort, flash, g, redirect, render_template, request, url_for
 
 SCHEMA="""
@@ -183,7 +183,7 @@ def ensure_starter(con,student_id):
     """Grant once to an activated student with no owned pet. Caller owns write transaction."""
     if not needs_starter(con,student_id):
         return None
-    item_id=secrets.choice(STARTER_IDS)
+    item_id=choose_starter(STARTER_IDS)
     con.execute("INSERT INTO reward_inventory VALUES(?,?,?)",(student_id,item_id,now()))
     con.execute("INSERT OR IGNORE INTO pet_progress VALUES(?,?,0)",(student_id,item_id))
     con.execute("INSERT OR IGNORE INTO pet_display(student_id,item_id) VALUES(?,?)",(student_id,item_id))

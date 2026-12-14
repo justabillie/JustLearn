@@ -9,7 +9,7 @@ class CompanionTests(unittest.TestCase):
     invite=RewardTests.invite
     activate=RewardTests.activate
     def test_pet_food_and_profile(self):
-        with patch('rewards.secrets.choice',return_value='pet_kitten'):
+        with patch('rewards.choose_starter',return_value='pet_kitten'):
             self.activate(self.student,self.invite())
         with sqlite3.connect(self.path) as c:
             c.execute("INSERT INTO learning_xp(student_id,level,source,source_id,amount,earned_at) VALUES(2,'N5','fixture','1',2000,0)")
@@ -33,7 +33,7 @@ class CompanionTests(unittest.TestCase):
             self.assertEqual(c.execute("PRAGMA foreign_key_check").fetchall(),[])
 
     def test_multiple_pets_independent_food_gear_and_visibility(self):
-        with patch('rewards.secrets.choice',return_value='pet_kitten'):
+        with patch('rewards.choose_starter',return_value='pet_kitten'):
             self.activate(self.student,self.invite())
         with sqlite3.connect(self.path) as c:
             c.execute("INSERT INTO learning_xp(student_id,level,source,source_id,amount,earned_at) VALUES(2,'N5','fixture','1',3000,0)")
@@ -59,7 +59,7 @@ class CompanionTests(unittest.TestCase):
 
     def test_migration_keeps_ownership_and_visibility(self):
         from rewards import seed
-        with patch('rewards.secrets.choice',return_value='pet_kitten'):
+        with patch('rewards.choose_starter',return_value='pet_kitten'):
             self.activate(self.student,self.invite())
         with sqlite3.connect(self.path) as c:
             for pet in ("pet_kitten","pet_dragon"):

@@ -34,7 +34,7 @@ class RewardTests(unittest.TestCase):
         self.assertEqual(self.student.get("/learn/notifications").status_code,200)
 
     def test_random_starter_on_activation_no_xp_and_idempotent(self):
-        with patch("rewards.secrets.choice",return_value="pet_corgi") as choose:
+        with patch("rewards.choose_starter",return_value="pet_corgi") as choose:
             self.activate(self.student,self.invite())
             choose.assert_called_once_with(("pet_kitten","pet_corgi","pet_bunny"))
         self.assertEqual(self.student.get("/learn/avatar/customize").status_code,302)
@@ -54,7 +54,7 @@ class RewardTests(unittest.TestCase):
         with sqlite3.connect(self.path) as c:
             for table in ("pet_progress","pet_display","reward_inventory"):
                 c.execute("DELETE FROM "+table+" WHERE student_id=2")
-        with patch("rewards.secrets.choice",return_value="pet_bunny"):
+        with patch("rewards.choose_starter",return_value="pet_bunny"):
             response=self.student.get("/learn/shop")
         self.assertIn(b"pet_bunny",response.data)
         with sqlite3.connect(self.path) as c:
