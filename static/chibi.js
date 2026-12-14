@@ -22,7 +22,7 @@ function T(x,y,z){let a=I();a[12]=x;a[13]=y;a[14]=z;return a}
 function S(x,y,z){let a=I();a[0]=x;a[5]=y;a[10]=z;return a}
 function RX(a){let c=Math.cos(a),s=Math.sin(a);return [1,0,0,0,0,c,s,0,0,-s,c,0,0,0,0,1]}
 function RY(a){let c=Math.cos(a),s=Math.sin(a);return [c,0,-s,0,0,1,0,0,s,0,c,0,0,0,0,1]}
-function RZ(a){let c=Math.cos(a),s=Math.sin(a);return [c,s,0,0,-s,c,0,0,0,1,0,0,0,0,1]}
+function RZ(a){let c=Math.cos(a),s=Math.sin(a);return [c,s,0,0,-s,c,0,0,0,0,1,0,0,0,0,1]}
 function chain(...a){return a.reduce(mul,I())}
 function normalize(x,y,z){let l=Math.hypot(x,y,z)||1;return [x/l,y/l,z/l]}
 function rgb(h){let n=parseInt(h.slice(1),16);return [(n>>16&255)/255,(n>>8&255)/255,(n&255)/255]}

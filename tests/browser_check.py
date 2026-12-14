@@ -57,6 +57,7 @@ with tempfile.TemporaryDirectory() as tmp:
             page.get_by_role("button",name="Sign in",exact=True).click()
             expect(page.locator(".welcome")).to_be_visible()
             expect(page.locator(".welcome .chibi-view")).to_have_attribute("data-render-state","ready")
+            assert page.locator(".welcome .chibi-view").evaluate("(c)=>c.getContext('2d').getImageData(0,0,c.width,c.height).data.some((v,i)=>i%4===3&&v>100)")
             expect(page.get_by_text("Lesson 1 quiz",exact=True)).to_be_visible()
             expect(page.get_by_text("Writing practice",exact=True)).to_be_visible()
             shot("02-student-home-light",True)
