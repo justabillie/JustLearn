@@ -89,7 +89,7 @@ def create_app(config=None):
                       target, action, now()))
 
     def valid_credentials(username, password):
-        return bool(USERNAME.fullmatch(username)) and 12 <= len(password) <= 128
+        return bool(USERNAME.fullmatch(username)) and 8 <= len(password) <= 128
 
     def code_digest(code):
         return hmac.new(app.config["SECRET_KEY"].encode(), code.encode(), hashlib.sha256).hexdigest()
@@ -225,7 +225,7 @@ def create_app(config=None):
             password=request.form.get("password","")
             rate_limit("activate",code)
             if not valid_credentials(username,password) or password!=request.form.get("confirm"):
-                flash("Use a valid username and matching 12–128 character passwords.")
+                flash("Use a valid username and matching 8–128 character passwords.")
             else:
                 digest=code_digest(code)
                 hashed=generate_password_hash(password)
@@ -340,8 +340,8 @@ def create_app(config=None):
         rate_limit("password",str(uid))
         current=request.form.get("current","")
         password=request.form.get("password","")
-        if len(current)>128 or not 12<=len(password)<=128 or password!=request.form.get("confirm"):
-            flash("Check your current password and new password confirmation.")
+        if len(current)>128 or not 8<=len(password)<=128 or password!=request.form.get("confirm"):
+            flash("Use a matching new password of 8–128 characters and enter your current password.")
             return redirect(url_for("account"))
         con=db()
         con.execute("BEGIN IMMEDIATE")
@@ -376,7 +376,7 @@ def create_app(config=None):
     @click.password_option()
     def create_owner(name,username,password):
         if not valid_credentials(username,password) or not 1<=len(name.strip())<=80:
-            raise click.ClickException("Invalid name, username or password (minimum 12 characters).")
+            raise click.ClickException("Invalid name, username or password (minimum 8 characters).")
         init_db()
         con=db()
         try:
