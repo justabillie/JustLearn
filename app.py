@@ -42,6 +42,13 @@ CREATE TABLE IF NOT EXISTS audit (
  id INTEGER PRIMARY KEY, actor_id INTEGER REFERENCES users(id),
  target_id INTEGER REFERENCES users(id), action TEXT NOT NULL, at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS archived_students (
+ user_id INTEGER PRIMARY KEY REFERENCES users(id), archived_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS person_submissions (
+ actor_id INTEGER NOT NULL REFERENCES users(id), token TEXT NOT NULL,
+ user_id INTEGER NOT NULL REFERENCES users(id), PRIMARY KEY(actor_id,token)
+);
 CREATE TABLE IF NOT EXISTS rate_limits (
  scope TEXT PRIMARY KEY, bucket INTEGER NOT NULL, count INTEGER NOT NULL
 );
@@ -127,7 +134,7 @@ def create_app(config=None):
         if request.endpoint == "static":
             return
         if session.get("uid"):
-            user = db().execute("SELECT * FROM users WHERE id=?",(session["uid"],)).fetchone()
+            user = db().execute("SELECT * FROM users WHERE id=? AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=users.id)",(session["uid"],)).fetchone()
             if user and user["password_hash"] and user["version"] == session.get("version"):
                 g.user = user
             else:
@@ -178,13 +185,13 @@ def create_app(config=None):
 
     def dashboard(code=None, target_name=None):
         rows = db().execute("""SELECT u.id,u.name,u.role,u.username,i.expires_at,i.used_at,
-                               p.status AS password_status,p.approved_at
+                               p.status AS password_status,p.approved_at, EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id) AS archived
                                FROM users u LEFT JOIN invitations i ON i.user_id=u.id
                                LEFT JOIN password_requests p ON p.user_id=u.id
                                WHERE u.owner=0 AND (?=1 OR (u.created_by=? AND u.role='student'))
                                ORDER BY u.id DESC""",(g.user["owner"],g.user["id"])).fetchall()
         return render_template("app.html", page="teacher", users=rows, code=code,
-                               target_name=target_name, now=now())
+                               target_name=target_name, now=now(), person_token=secrets.token_urlsafe(24))
 
     @app.get("/")
     def home():
@@ -202,7 +209,7 @@ def create_app(config=None):
             username=request.form.get("username","").strip()
             password=request.form.get("password","")
             rate_limit("login",username.lower())
-            user=db().execute("SELECT * FROM users WHERE username=?",(username,)).fetchone()
+            user=db().execute("SELECT * FROM users WHERE username=? AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=users.id)",(username,)).fetchone()
             # Always perform a password hash verification for bounded input.
             if len(password)<=128 and check_password_hash(
                 user["password_hash"] if user else dummy_hash,password):
@@ -233,7 +240,7 @@ def create_app(config=None):
                 con=db()
                 con.execute("BEGIN IMMEDIATE")
                 invite=con.execute("""SELECT i.user_id FROM invitations i JOIN users u ON u.id=i.user_id
-                    WHERE digest=? AND used_at IS NULL AND expires_at>? AND u.username IS NULL""",
+                    WHERE digest=? AND used_at IS NULL AND expires_at>? AND u.username IS NULL AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id)""",
                     (digest,now())).fetchone()
                 if not invite:
                     con.rollback()
@@ -272,8 +279,25 @@ def create_app(config=None):
             abort(403)
         con=db()
         con.execute("BEGIN IMMEDIATE")
+        token=request.form.get("person_token","")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{20,80}",token):
+            con.rollback()
+            abort(400)
+        prior=con.execute("SELECT user_id FROM person_submissions WHERE actor_id=? AND token=?",(g.user["id"],token)).fetchone()
+        if prior:
+            con.rollback()
+            flash("This account was already created. Use Generate new code if needed.")
+            return redirect(url_for("home"))
+        duplicate=con.execute("""SELECT id FROM users WHERE role=? AND lower(trim(name))=lower(?)
+            AND (?=1 OR created_by=?) AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=users.id) LIMIT 1""",
+            (role,name,g.user["owner"],g.user["id"])).fetchone()
+        if duplicate and request.form.get("confirm_same_name")!="1":
+            con.rollback()
+            flash("A person with this display name already exists. Use the existing account, or explicitly confirm that this is a different person.")
+            return redirect(url_for("home"))
         uid=con.execute("INSERT INTO users(name,role,created_by,created_at) VALUES(?,?,?,?)",
                         (name,role,g.user["id"],now())).lastrowid
+        con.execute("INSERT INTO person_submissions VALUES(?,?,?)",(g.user["id"],token,uid))
         code=new_code(uid)
         audit("invited",uid)
         con.commit()
@@ -285,13 +309,32 @@ def create_app(config=None):
         con=db()
         con.execute("BEGIN IMMEDIATE")
         target=manageable(uid)
-        if target["username"]:
+        if target["username"] or con.execute("SELECT 1 FROM archived_students WHERE user_id=?",(uid,)).fetchone():
             con.rollback()
             abort(409)
         code=new_code(uid)
         audit("code_regenerated",uid)
         con.commit()
         return dashboard(code,target["name"])
+
+    @app.post("/people/<int:uid>/archive/<action>")
+    @require("teacher")
+    def archive_student(uid,action):
+        con=db()
+        con.execute("BEGIN IMMEDIATE")
+        target=manageable(uid)
+        if target["role"]!="student" or action not in ("archive","restore"):
+            abort(403)
+        if action=="archive":
+            con.execute("INSERT OR IGNORE INTO archived_students VALUES(?,?)",(uid,now()))
+            con.execute("UPDATE users SET version=version+1 WHERE id=?",(uid,))
+            con.execute("DELETE FROM invitations WHERE user_id=?",(uid,))
+            con.execute("UPDATE password_requests SET status='denied',approved_at=NULL WHERE user_id=?",(uid,))
+        else:
+            con.execute("DELETE FROM archived_students WHERE user_id=?",(uid,))
+        audit("student_"+action,uid)
+        con.commit()
+        return redirect(url_for("home"))
 
     @app.get("/account")
     @require()

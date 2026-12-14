@@ -127,7 +127,7 @@ def register_learning(app, db, require):
         if g.user["role"]=="teacher":
             students=db().execute("""SELECT u.id,u.name,u.username,EXISTS(SELECT 1 FROM enrollments
                 WHERE student_id=u.id AND course_id=?) AS enrolled FROM users u
-                WHERE u.role='student' AND (?=1 OR u.created_by=?) ORDER BY u.name""",
+                WHERE u.role='student' AND (?=1 OR u.created_by=?) AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id) ORDER BY u.name,u.id""",
                 (cid,g.user["owner"],g.user["id"])).fetchall()
         return page("course",course=c,lessons=lessons,students=students)
 
@@ -148,7 +148,7 @@ def register_learning(app, db, require):
     def enroll(cid):
         course(cid,True)
         uid=request.form.get("student_id",type=int)
-        u=db().execute("SELECT * FROM users WHERE id=? AND role='student'",(uid,)).fetchone()
+        u=db().execute("SELECT * FROM users WHERE id=? AND role='student' AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=users.id)",(uid,)).fetchone()
         if not u or not (g.user["owner"] or u["created_by"]==g.user["id"]): abort(403)
         if request.form.get("action")=="remove":
             db().execute("DELETE FROM enrollments WHERE course_id=? AND student_id=?",(cid,uid))

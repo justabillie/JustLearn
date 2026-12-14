@@ -1,4 +1,5 @@
 import re
+import secrets
 import sqlite3
 import tempfile
 import unittest
@@ -27,6 +28,7 @@ class AuthTests(unittest.TestCase):
         if not csrf:
             client.get("/login")
             with client.session_transaction() as s: csrf=s["csrf"]
+        if path=='/people': data.setdefault('person_token',secrets.token_urlsafe(24))
         return client.post(path,data={**data,"csrf":csrf})
 
     def code(self,response):
@@ -95,6 +97,20 @@ class AuthTests(unittest.TestCase):
         self.assertIn(b"8",self.student.get("/account").data)
         other=self.app.test_client()
         self.assertEqual(self.post(other,"/login",username="learner",password="study123").status_code,302)
+
+    def test_duplicate_creation_and_archive(self):
+        token=secrets.token_urlsafe(24)
+        fields=dict(name="Same Name",role="student",person_token=token)
+        code=self.code(self.post(self.owner,"/people",**fields))
+        self.assertEqual(self.post(self.owner,"/people",**fields).status_code,302)
+        self.assertEqual(self.post(self.owner,"/people",name="same name",role="student").status_code,302)
+        with sqlite3.connect(self.path) as con:
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM users").fetchone()[0],2)
+        self.assertEqual(self.activate(self.student,code).status_code,302)
+        self.assertEqual(self.post(self.owner,"/people/2/archive/archive").status_code,302)
+        self.assertIn("/login",self.student.get("/").location)
+        self.assertEqual(self.post(self.owner,"/people/2/archive/restore").status_code,302)
+        self.assertEqual(self.post(self.student,"/login",username="learner",password="study123").status_code,302)
 
     def test_username_conflict_does_not_consume_code(self):
         code=self.invite()
