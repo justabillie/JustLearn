@@ -52,3 +52,5 @@ Sticky header with back fallback, student tabs Home/Learn/Tasks/Chibi/Me, sticky
 
 ## Flexible course structure
 New courses start empty; add named categories for flashcards, tests or assignments. Existing lessons remain accessible and can be renamed/reordered. Category daily revision rules control inclusion in the level review pool. Run init-db after pulling. Existing uncategorized tests remain under all course assessments.
+
+Tests may draw a random subset (0 = whole bank); teacher review can hold the grade until manually released, with feedback. Practice after passing is optional and remains within the configured attempt cap. These are MCQ tests with teacher score override, not new free-text test types.

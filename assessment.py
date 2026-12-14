@@ -41,6 +41,16 @@ CREATE TABLE IF NOT EXISTS submissions (
  submitted INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','accepted','returned')),
  feedback TEXT NOT NULL DEFAULT '', reviewed INTEGER
 );
+CREATE TABLE IF NOT EXISTS exam_policy (
+ exam_id INTEGER PRIMARY KEY REFERENCES exams(id),
+ draw_count INTEGER NOT NULL DEFAULT 0 CHECK(draw_count BETWEEN 0 AND 500),
+ manual INTEGER NOT NULL DEFAULT 0 CHECK(manual IN (0,1)),
+ practice INTEGER NOT NULL DEFAULT 0 CHECK(practice IN (0,1))
+);
+CREATE TABLE IF NOT EXISTS attempt_feedback (
+ attempt_id INTEGER PRIMARY KEY REFERENCES attempts(id) ON DELETE CASCADE,
+ feedback TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS exam_categories (
  exam_id INTEGER PRIMARY KEY REFERENCES exams(id), lesson_id INTEGER NOT NULL REFERENCES lessons(id)
 );
@@ -68,7 +78,7 @@ def register_assessment(bp,db,require,course,value,image):
     def uid(): return g.user["id"]
     def page(view,**kw): return render_template("app.html",page="assessment",view=view,fmt=timestamp,local_date=local_date,now=now(),**kw)
     def exam(eid,write=False):
-        e=db().execute("SELECT * FROM exams WHERE id=?",(eid,)).fetchone()
+        e=db().execute("SELECT e.*,COALESCE(p.draw_count,0) draw_count,COALESCE(p.manual,0) manual,COALESCE(p.practice,1) practice FROM exams e LEFT JOIN exam_policy p ON p.exam_id=e.id WHERE e.id=?",(eid,)).fetchone()
         if not e: abort(404)
         c=course(e["course_id"],write)
         if g.user["role"]=="student" and not e["published"]: abort(403)
@@ -83,6 +93,10 @@ def register_assessment(bp,db,require,course,value,image):
         lid=request.form.get("lid",type=int)
         if lid and not db().execute("SELECT 1 FROM lessons l JOIN category_rules r ON r.lesson_id=l.id WHERE l.id=? AND l.course_id=? AND r.kind=?",(lid,cid,kind)).fetchone(): abort(400)
         return lid
+    def policy_fields():
+        count=int(request.form.get("draw_count","0"))
+        if not 0<=count<=500: raise ValueError("Question count must be 0–500.")
+        return count,int(request.form.get("manual")=="1"),int(request.form.get("practice")=="1")
     def attempt(tid):
         t=db().execute("SELECT * FROM attempts WHERE id=? AND student_id=?",(tid,uid())).fetchone()
         if not t: abort(404)
@@ -114,6 +128,9 @@ def register_assessment(bp,db,require,course,value,image):
         con=db()
         con.execute("UPDATE attempts SET submitted=?,correct_count=?,total=?,passed=? WHERE id=? AND submitted IS NULL",(now(),correct,total,passed,t["id"]))
         e=con.execute("SELECT e.*,c.level FROM exams e JOIN courses c ON c.id=e.course_id WHERE e.id=?",(t["exam_id"],)).fetchone()
+        if items and items[0].get("manual"):
+            con.execute("UPDATE attempts SET passed=NULL WHERE id=?",(t["id"],))
+            return
         if passed:
             award(t["student_id"],e["level"],"exam_pass",e["id"],50)
             unlock(t["student_id"],e["course_id"])
@@ -161,9 +178,10 @@ def register_assessment(bp,db,require,course,value,image):
     @require("teacher")
     def create_exam(cid):
         course(cid,True)
-        try: fields=exam_fields()
+        try: fields=exam_fields();policy=policy_fields()
         except ValueError as e: flash(str(e));return redirect(url_for("learning.assessments"))
         eid=db().execute("INSERT INTO exams(course_id,title,opens,closes,minutes,max_attempts,pass_mark,required,retake) VALUES(?,?,?,?,?,?,?,?,?)",(cid,*fields)).lastrowid
+        db().execute("INSERT INTO exam_policy VALUES(?,?,?,?)",(eid,*policy))
         lid=category_id(cid,"tests")
         if lid: db().execute("INSERT INTO exam_categories VALUES(?,?)",(eid,lid))
         db().commit();return redirect(url_for("learning.exam_detail",eid=eid))
@@ -179,22 +197,23 @@ def register_assessment(bp,db,require,course,value,image):
         expire_student()
         rows=db().execute("SELECT * FROM attempts WHERE exam_id=? AND student_id=? ORDER BY number DESC",(eid,uid())).fetchall()
         active=next((r for r in rows if not r["submitted"]),None)
-        allowed=e["opens"]<=now() and (e["closes"] is None or now()<e["closes"]) and len(rows)<e["max_attempts"]
+        allowed=e["opens"]<=now() and (e["closes"] is None or now()<e["closes"]) and len(rows)<e["max_attempts"] and not any(r["submitted"] and r["passed"] is None for r in rows) and (e["practice"] or not any(r["passed"]==1 for r in rows))
         return page("exam_student",exam=e,course=c,rows=rows,active=active,allowed=allowed)
 
     @bp.post("/exams/<int:eid>/edit")
     @require("teacher")
     def edit_exam(eid):
         e,c=exam(eid,True)
-        try: fields=exam_fields()
+        try: fields=exam_fields();policy=policy_fields()
         except ValueError as ex: flash(str(ex));return redirect(url_for("learning.exam_detail",eid=eid))
         con=db();con.execute("BEGIN IMMEDIATE")
         published=int(request.form.get("published")=="1")
-        if published and not con.execute("SELECT 1 FROM questions WHERE exam_id=?",(eid,)).fetchone():
-            con.rollback();flash("Add questions before publishing.");return redirect(url_for("learning.exam_detail",eid=eid))
+        if published and con.execute("SELECT COUNT(*) FROM questions WHERE exam_id=?",(eid,)).fetchone()[0]<max(1,policy[0]):
+            con.rollback();flash("Add enough questions for the configured test size before publishing.");return redirect(url_for("learning.exam_detail",eid=eid))
         if con.execute("SELECT 1 FROM attempts WHERE exam_id=? AND submitted IS NULL",(eid,)).fetchone():
             con.rollback();flash("Wait until active attempts are submitted or expired.");return redirect(url_for("learning.exam_detail",eid=eid))
         con.execute("UPDATE exams SET title=?,opens=?,closes=?,minutes=?,max_attempts=?,pass_mark=?,required=?,retake=?,published=? WHERE id=?",(*fields,published,eid))
+        con.execute("INSERT INTO exam_policy VALUES(?,?,?,?) ON CONFLICT(exam_id) DO UPDATE SET draw_count=excluded.draw_count,manual=excluded.manual,practice=excluded.practice",(eid,*policy))
         con.commit();return redirect(url_for("learning.exam_detail",eid=eid))
 
     @bp.post("/exams/<int:eid>/questions")
@@ -251,14 +270,16 @@ def register_assessment(bp,db,require,course,value,image):
             con.commit();return redirect(url_for("learning.take_exam",tid=active["id"]))
         if active: finish(active)
         n=con.execute("SELECT COUNT(*) FROM attempts WHERE exam_id=? AND student_id=?",(eid,uid())).fetchone()[0]
-        if e["opens"]>now() or (e["closes"] and e["closes"]<=now()) or n>=e["max_attempts"]:
+        blocked=con.execute("SELECT 1 FROM attempts WHERE exam_id=? AND student_id=? AND submitted IS NOT NULL AND (passed IS NULL OR (passed=1 AND ?=0))",(eid,uid(),e["practice"])).fetchone()
+        if blocked or e["opens"]>now() or (e["closes"] and e["closes"]<=now()) or n>=e["max_attempts"]:
             con.commit();flash("Test is not available or attempt limit reached.");return redirect(url_for("learning.exam_detail",eid=eid))
         rows=con.execute("SELECT * FROM questions WHERE exam_id=?",(eid,)).fetchall()
-        if not rows: con.rollback();abort(409)
+        if not rows or e["draw_count"]>len(rows): con.rollback();abort(409)
+        if e["draw_count"]: rows=RNG.sample(rows,e["draw_count"])
         items=[]
         for q in rows:
             options=json.loads(q["options"]);order=list(range(len(options)));RNG.shuffle(order)
-            items.append(dict(qid=q["id"],prompt=q["prompt"],image=bool(q["image"]),options=[options[i] for i in order],correct=order.index(q["correct"])))
+            items.append(dict(qid=q["id"],prompt=q["prompt"],image=bool(q["image"]),options=[options[i] for i in order],correct=order.index(q["correct"]),manual=bool(e["manual"])))
         RNG.shuffle(items)
         start=now();deadline=min(start+60*e["minutes"],e["closes"] or start+60*e["minutes"])
         tid=con.execute("INSERT INTO attempts(exam_id,student_id,number,started,deadline,snapshot,threshold) VALUES(?,?,?,?,?,?,?)",(eid,uid(),n+1,start,deadline,json.dumps(items,ensure_ascii=False),e["pass_mark"])).lastrowid
@@ -280,14 +301,40 @@ def register_assessment(bp,db,require,course,value,image):
             t=attempt(tid)
             if request.form.get("action")=="submit": finish(t)
         t=attempt(tid);con.commit()
-        if t["submitted"]: return page("result",exam=e,attempt=t)
+        if t["submitted"]: return page("result",exam=e,attempt=t,feedback=con.execute("SELECT feedback FROM attempt_feedback WHERE attempt_id=?",(tid,)).fetchone())
         if request.method=="POST":
             nxt=request.form.get("next",type=int)
             return redirect(url_for("learning.take_exam",tid=tid,q=max(0,min(len(items)-1,nxt if nxt is not None else 0))))
         index=max(0,min(len(items)-1,request.args.get("q",0,type=int)))
         # Never send the correct option index or answer key to the learner.
-        item={k:v for k,v in items[index].items() if k!="correct"}
+        item={k:v for k,v in items[index].items() if k not in ("correct","manual")}
         return page("take",exam=e,attempt=t,item=item,index=index,count=len(items),answers=json.loads(t["answers"]))
+
+    @bp.route("/attempts/<int:tid>/review",methods=["GET","POST"])
+    @require("teacher")
+    def review_attempt(tid):
+        con=db()
+        t=con.execute("SELECT a.*,u.name FROM attempts a JOIN users u ON u.id=a.student_id WHERE a.id=?",(tid,)).fetchone()
+        if not t: abort(404)
+        e,c=exam(t["exam_id"],True)
+        if not t["submitted"]: abort(409)
+        items=json.loads(t["snapshot"]);answers=json.loads(t["answers"])
+        if request.method=="POST":
+            con.execute("BEGIN IMMEDIATE")
+            score=request.form.get("score",type=int)
+            if score is None or not 0<=score<=len(items): abort(400)
+            try: feedback=value("feedback",4000,False)
+            except ValueError: abort(400)
+            passed=int(bool(items) and score*100>=t["threshold"]*len(items))
+            changed=con.execute("UPDATE attempts SET correct_count=?,passed=? WHERE id=? AND passed IS NULL",(score,passed,tid))
+            if changed.rowcount:
+                con.execute("INSERT INTO attempt_feedback VALUES(?,?)",(tid,feedback))
+                if passed:
+                    award(t["student_id"],c["level"],"exam_pass",e["id"],50)
+                    unlock(t["student_id"],c["id"])
+            con.commit()
+            return redirect(url_for("learning.exam_detail",eid=e["id"]))
+        return page("review_attempt",exam=e,attempt=t,items=items,answers=answers)
 
     @bp.post("/courses/<int:cid>/assignments")
     @require("teacher")

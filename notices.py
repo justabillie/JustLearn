@@ -13,6 +13,10 @@ def build_notices(con,student):
       ORDER BY e.opens""",(student,student)):
         n=con.execute("SELECT COUNT(*) FROM attempts WHERE exam_id=? AND student_id=?",(e["id"],student)).fetchone()[0]
         active=con.execute("SELECT id FROM attempts WHERE exam_id=? AND student_id=? AND submitted IS NULL",(e["id"],student)).fetchone()
+        pending=con.execute("SELECT 1 FROM attempts WHERE exam_id=? AND student_id=? AND submitted IS NOT NULL AND passed IS NULL",(e["id"],student)).fetchone()
+        if pending:
+            add("review:"+str(e["id"]),e["title"],"Awaiting teacher correction",url_for("learning.exam_detail",eid=e["id"]),1)
+            continue
         if active or (n<e["max_attempts"] and (not e["closes"] or e["closes"]>now)):
             add("exam:"+str(e["id"])+":"+str(e["opens"]),e["title"],e["level"]+" · "+("Attempt in progress" if active else "Opens "+timestamp(e["opens"]) if e["opens"]>now else "Test available"),url_for("learning.exam_detail",eid=e["id"]),0)
     for a in con.execute("""SELECT a.*,c.level FROM assignments a JOIN courses c ON c.id=a.course_id JOIN enrollments e ON e.course_id=c.id
