@@ -54,3 +54,5 @@ Sticky header with back fallback, student tabs Home/Learn/Tasks/Chibi/Me, sticky
 New courses start empty; add named categories for flashcards, tests or assignments. Existing lessons remain accessible and can be renamed/reordered. Category daily revision rules control inclusion in the level review pool. Run init-db after pulling. Existing uncategorized tests remain under all course assessments.
 
 Tests may draw a random subset (0 = whole bank); teacher review can hold the grade until manually released, with feedback. Practice after passing is optional and remains within the configured attempt cap. These are MCQ tests with teacher score override, not new free-text test types.
+
+To resolve a duplicate pending account safely, run `flask --app app remove-unused-duplicate jpnmaster`. It acts only when exactly one activated account and one unused pending account share the same display name and teacher. It asks for confirmation and preserves enrollments. Other cases require manual inspection. The shop also includes additional procedural cat ears, bunny ears, blossom crown, crescent staff and panda plush items.

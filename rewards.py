@@ -64,6 +64,11 @@ CATALOG=[
 ("wave","Friendly wave","Animation",150,"Wave hello"),
 ("bow","Japanese bow","Animation",200,"Polite greeting"),
 ("dance","Victory dance","Animation",450,"A joyful celebration"),
+("cat_ears","Mooncat ears","Headwear",240,"Velvet midnight ears with pink inner details"),
+("bunny_hood","Marshmallow bunny ears","Headwear",380,"Pastel plush rabbit ears"),
+("flower_crown","Sakura festival crown","Headwear",480,"Five tiny blossoms and golden centers"),
+("moon_staff","Moonlight staff","Prop",720,"Crescent staff with a floating star"),
+("plush","Pocket panda","Prop",300,"A little panda companion to carry"),
 ("rotate7","3D view · 7 days","Access",350,"You and classmates can rotate your avatar for seven days."),
 ]
 def now():return int(time.time())

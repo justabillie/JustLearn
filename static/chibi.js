@@ -59,6 +59,10 @@ function styleHair(style){
  ball(hair,-.79,2.91,.23,.19,.47,.29,-.14);ball(hair,.78,2.95,.21,.18,.45,.29,.14);
 }
 function headwear(id){
+ if(id==="cat_ears"){for(const s of [-1,1]){ball("#343d62",s*.66,3.78,.02,.27,.43,.20,s*-.28);ball("#dca0bc",s*.66,3.85,.18,.15,.25,.06,s*-.28)}}
+ if(id==="bunny_hood"){for(const s of [-1,1]){ball("#e7e3ed",s*.39,4.05,-.04,.19,.56,.19,s*-.18);ball("#e2a5c4",s*.39,4.08,.10,.105,.41,.05,s*-.18)}}
+ if(id==="flower_crown"){for(let i=0;i<9;i++){let a=i*TAU/9,x=.86*Math.cos(a),z=.72*Math.sin(a);ball("#739985",x,3.48,z,.18,.10,.17);for(let k=0;k<5;k++){let q=k*TAU/5;ball("#f4bed2",x+.11*Math.cos(q),3.58+.07*Math.sin(q),z+.09*Math.sin(q),.095,.105,.095)}ball("#f4d58c",x,3.61,z,.075,.075,.075)}}
+
  if(id==="beret"){ball("#406fa3",0,3.69,0,1.03,.16,.87);ball("#80b0dd",-.10,3.83,-.025,.99,.26,.81,-.09);ball("#3d70a7",-.19,4.04,0,.085,.12,.075,-.2);spark("#e4c582",.40,3.76,.75,.12,.12,.14)}
  if(id==="headphones"){for(let i=0;i<=16;i++){let a=i*Math.PI/16;ball("#9fbedb",.98*Math.cos(a),2.90+.99*Math.sin(a),-.04,.105,.11,.14,0,0,0,.65)}for(const sign of [-1,1]){ball("#2d5787",sign*1.0,2.84,0,.20,.36,.35);ball("#7fb3de",sign*1.11,2.84,0,.14,.29,.29,0,0,0,.7);ball("#d6e9f5",sign*.92,2.84,0,.09,.30,.31)}}
  if(id==="crown"){box("#bf8940",0,3.68,0,.83,.18,.66);box("#f2cb73",0,3.77,0,.86,.14,.68);for(let x of [-.61,0,.61]){ball("#edbd63",x,3.98,.06,.14,.27,.16);spark("#f9db85",x,4.03,.64,.23,.23,.38);ball("#82b8e4",x,3.75,.68,.075,.08,.035)}}
@@ -74,7 +78,10 @@ function arm(sign,id,upper=0,elbow=0,held=false){let [c,d,trim]=bodyStyle(id);
  ball(c,sign*.12,-.17,0,.23,.32,.24,sign*.12);group(chain(T(sign*.22,-.39,0),RZ(elbow)),()=>{ball(c,0,-.14,0,.18,.25,.19);box(trim,0,-.31,.015,.165,.08,.17);ball(skin,0,-.44,.045,.15,.18,.15);ball(skin,-sign*.105,-.41,.12,.07,.10,.075);if(held)prop(held,sign)});
  })}
 function prop(id,sign=1,isolated=false){
- const draw=()=>{if(id==="book"){box("#356ea7",0,-.03,.17,.29,.35,.075,-.10);box("#f8f2e6",0,-.03,.11,.25,.32,.066,-.10);box("#6196c8",0,-.03,.24,.275,.34,.025,-.10);box("#d7e7f2",0,.10,.275,.15,.025,.012,-.10);box("#d7e7f2",0,.02,.275,.10,.016,.012,-.10)}
+ const draw=()=>{
+ if(id==="moon_staff"){box("#536baf",0,.20,.10,.045,.52,.045,-.13);for(let i=0;i<16;i++){let a=(-.8+i/15*4.5);ball("#efcc83",.10+.22*Math.cos(a),.75+.22*Math.sin(a),.12,.072,.072,.072)}spark("#f8e7bd",.15,.76,.20,.11,.11,.11)}
+ if(id==="plush"){ball("#ede9e4",0,-.06,.20,.25,.29,.19);ball("#f3f1ec",0,.24,.23,.28,.24,.20);for(const s of [-1,1]){ball("#373a49",s*.21,.40,.20,.10,.10,.08);ball("#373a49",s*.11,.26,.40,.07,.10,.035,s*.2);ball("#fff",s*.10,.28,.43,.019,.025,.012);ball("#383946",s*.20,-.13,.24,.08,.15,.09)}ball("#353743",0,.18,.43,.043,.028,.022)}
+ if(id==="book"){box("#356ea7",0,-.03,.17,.29,.35,.075,-.10);box("#f8f2e6",0,-.03,.11,.25,.32,.066,-.10);box("#6196c8",0,-.03,.24,.275,.34,.025,-.10);box("#d7e7f2",0,.10,.275,.15,.025,.012,-.10);box("#d7e7f2",0,.02,.275,.10,.016,.012,-.10)}
  if(id==="wand"){box("#729ec8",0,.19,.12,.055,.47,.055,-.16);spark("#f3ca73",.10,.69,.12,.27,.27,.32);spark("#fce4a0",.10,.69,.17,.14,.14,.14)}
  if(id==="bag"){box("#bd8e67",0,-.07,.14,.33,.32,.19);box("#ddaf83",0,.04,.30,.30,.13,.055);box("#edcf8d",0,-.06,.36,.065,.06,.03);ring("#8c694d",0,.22,.11,.19,.13,.09)}
  };if(isolated)group(T(0,0,0),draw);else group(T(sign*.11,-.42,.15),draw)
@@ -116,7 +123,7 @@ function draw(canvas,arr,yaw,pitch,center,extent,shadow=false){
  const c=canvas.getContext("2d");c.clearRect(0,0,w,h);if(shadow){c.save();c.translate(w/2,h*.935);c.scale(1,.20);let grad=c.createRadialGradient(0,0,0,0,0,w*.25);grad.addColorStop(0,"rgba(36,60,87,.27)");grad.addColorStop(1,"rgba(36,60,87,0)");c.fillStyle=grad;c.fillRect(-w*.25,-w*.25,w*.5,w*.5);c.restore()}c.drawImage(surface,0,0);canvas.dataset.renderState="ready"
 }
 for(const canvas of document.querySelectorAll(".item-thumb")){
- let id=canvas.dataset.item,cat=canvas.dataset.category;let center=cat==="Headwear"?3.45:cat==="Face"?2.75:cat==="Outfit"?1.34:cat==="Prop"? .14:0;let extent=cat==="Headwear"?1.20:cat==="Face"?.94:cat==="Outfit"?1.10:cat==="Prop"?.80:1.0;
+ let id=canvas.dataset.item,cat=canvas.dataset.category;let center=cat==="Headwear"?3.45:cat==="Face"?2.75:cat==="Outfit"?1.34:cat==="Prop"? .14:0;let extent=cat==="Headwear"?1.42:cat==="Face"?.94:cat==="Outfit"?1.10:cat==="Prop"?.80:1.0;
  draw(canvas,standalone(id,cat),cat==="Face"?.06:.28,.10,center,extent)
 }
 for(const canvas of document.querySelectorAll(".hair-thumb")){draw(canvas,model({appearance:{hair:canvas.dataset.hair}}),.16,.04,2.94,1.22,false)}

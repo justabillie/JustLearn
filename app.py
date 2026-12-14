@@ -406,19 +406,7 @@ def create_app(config=None):
         con.commit()
         return redirect(url_for("people"))
 
-    @app.route("/people/<int:uid>/delete",methods=["GET","POST"])
-    @require("teacher")
-    def delete_student(uid):
-        con=db()
-        if request.method=="POST":
-            con.execute("BEGIN IMMEDIATE")
-        target=manageable(uid)
-        if target["role"]!="student":
-            abort(403)
-        if request.method=="GET":
-            return render_template("app.html",page="delete_student",target=target)
-        if request.form.get("confirm")!="1":
-            abort(400)
+    def purge_student(con,uid):
         # Preserve only non-identifying retired identifiers, preventing old cookies
         # or replayed creation forms from attaching to a newly created account.
         con.execute("INSERT INTO retired_user_ids VALUES(?)",(uid,))
@@ -438,6 +426,46 @@ def create_app(config=None):
         con.execute("DELETE FROM person_submissions WHERE user_id=? OR actor_id=?",(uid,uid))
         con.execute("DELETE FROM audit WHERE target_id=? OR actor_id=?",(uid,uid))
         con.execute("DELETE FROM users WHERE id=? AND role='student'",(uid,))
+
+    @app.cli.command("remove-unused-duplicate")
+    @click.argument("name")
+    def remove_unused_duplicate(name):
+        """Keep the one activated account; remove one unused pending duplicate."""
+        con=db()
+        con.execute("BEGIN IMMEDIATE")
+        rows=con.execute("SELECT id,name,username,created_by FROM users WHERE role='student' AND lower(trim(name))=lower(trim(?)) ORDER BY id",(name,)).fetchall()
+        active=[r for r in rows if r["username"]]
+        pending=[r for r in rows if not r["username"]]
+        if len(rows)!=2 or len(active)!=1 or len(pending)!=1 or active[0]["created_by"]!=pending[0]["created_by"]:
+            con.rollback()
+            raise click.ClickException("Expected exactly one activated and one pending account of the same name and teacher. No changes made. Inspect People manually.")
+        keep,drop=active[0],pending[0]
+        for table in ("practice_sessions","card_progress","studied_decks","attempts","submissions","learning_xp","xp_spending","reward_inventory","avatar_appearance"):
+            if con.execute("SELECT 1 FROM "+table+" WHERE student_id=? LIMIT 1",(drop["id"],)).fetchone():
+                con.rollback()
+                raise click.ClickException("Pending account has records. No changes made.")
+        click.echo("Keep ID #"+str(keep["id"])+" @"+keep["username"]+"; delete unused pending ID #"+str(drop["id"])+". Existing course enrollments will be retained.")
+        if not click.confirm("Proceed?",default=False):
+            con.rollback();return
+        con.execute("INSERT OR IGNORE INTO enrollments(course_id,student_id) SELECT course_id,? FROM enrollments WHERE student_id=?",(keep["id"],drop["id"]))
+        purge_student(con,drop["id"])
+        con.commit()
+        click.echo("Duplicate removed. Activated account preserved.")
+
+    @app.route("/people/<int:uid>/delete",methods=["GET","POST"])
+    @require("teacher")
+    def delete_student(uid):
+        con=db()
+        if request.method=="POST":
+            con.execute("BEGIN IMMEDIATE")
+        target=manageable(uid)
+        if target["role"]!="student":
+            abort(403)
+        if request.method=="GET":
+            return render_template("app.html",page="delete_student",target=target)
+        if request.form.get("confirm")!="1":
+            abort(400)
+        purge_student(con,uid)
         audit("student_deleted")
         con.commit()
         flash("Student account permanently deleted.")

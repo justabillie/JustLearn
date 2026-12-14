@@ -103,7 +103,7 @@ with tempfile.TemporaryDirectory() as tmp:
             expect(page.locator("#preview-label")).to_contain_text("Cloud beret")
             assert page.locator(".chibi-view").evaluate("(c)=>c.toDataURL()")!=initial
             page.locator('[data-shop-filter="Headwear"]').click()
-            assert page.locator(".shop-item:visible").count()==3
+            assert page.locator(".shop-item:visible").count()==6
             shot("04-shop-dark",True)
             page.locator("#compare-avatar").click()
             expect(page.locator("#compare-avatar")).to_contain_text("Show try-on")

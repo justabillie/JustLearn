@@ -72,3 +72,12 @@ class DeleteStudentTests(unittest.TestCase):
         with sqlite3.connect(self.path) as c:
             self.assertEqual(c.execute("SELECT id FROM users ORDER BY id").fetchall(),[(1,),(3,)])
             self.assertEqual(c.execute("PRAGMA foreign_key_check").fetchall(),[])
+
+    def test_remove_unused_duplicate(self):
+        self.activate(self.student,self.invite())
+        self.post(self.owner,"/people",name="Test Student",role="student",confirm_same_name="1")
+        runner=self.app.test_cli_runner()
+        result=runner.invoke(args=["remove-unused-duplicate","Test Student"],input="y\n")
+        self.assertEqual(result.exit_code,0,result.output)
+        with sqlite3.connect(self.path) as c:
+            self.assertEqual(c.execute("SELECT id,username FROM users WHERE role='student'").fetchall(),[(2,"learner")])
