@@ -11,7 +11,7 @@ import hmac
 from learning import SCHEMA as LEARNING_SCHEMA, register_learning
 from practice import SCHEMA as PRACTICE_SCHEMA
 from assessment import SCHEMA as ASSESSMENT_SCHEMA
-from rewards import SCHEMA as REWARD_SCHEMA, seed as seed_rewards
+from rewards import SCHEMA as REWARD_SCHEMA, seed as seed_rewards, appearance_for
 from notices import build_notices
 
 import click
@@ -232,6 +232,7 @@ def create_app(config=None):
         while day.isoformat() in days:
             streak+=1;day-=timedelta(days=1)
         eq={r["category"]:r["item_id"] for r in con.execute("SELECT category,item_id FROM avatar_equipped WHERE student_id=?",(uid,))}
+        eq["appearance"]=appearance_for(con,uid)
         return render_template("app.html",page="student",notices=build_notices(con,uid),home_levels=levels,home_level=level,home_total=total,home_studied=studied,home_target=target,home_done=done,home_review=rev,home_xp=earned-spent,home_streak=streak,home_avatar=eq,home_date=datetime.now(ZONE).strftime("%A, %d %B"))
 
     @app.get("/people")
@@ -247,10 +248,12 @@ def create_app(config=None):
     @app.context_processor
     def navigation_context():
         user=getattr(g,"user",None)
+        theme=request.cookies.get("jl_theme","light")
+        if theme not in ("light","dark","system"): theme="light"
         if user and user["role"]=="student":
             notices=build_notices(db(),user["id"])
-            return {"unread_count":sum(n["unread"] for n in notices)}
-        return {"unread_count":0}
+            return {"unread_count":sum(n["unread"] for n in notices),"initial_theme":theme}
+        return {"unread_count":0,"initial_theme":theme}
 
     @app.get("/service-worker.js")
     def service_worker():

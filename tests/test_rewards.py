@@ -25,3 +25,23 @@ class RewardTests(unittest.TestCase):
             self.assertEqual(c.execute("SELECT SUM(amount) FROM xp_spending").fetchone()[0],470)
             self.assertEqual(c.execute("SELECT COUNT(*) FROM reward_inventory").fetchone()[0],1)
         self.assertEqual(self.student.get("/learn/notifications").status_code,200)
+
+    def test_free_appearance_persists_and_cannot_charge(self):
+        self.activate(self.student,self.invite())
+        self.assertEqual(self.student.get("/learn/avatar/customize").status_code,200)
+        values=dict(gender="feminine",skin="deep",hair="long",hair_color="silver",height=112,body=91)
+        self.assertEqual(self.post(self.student,"/learn/avatar/customize",**values).status_code,302)
+        self.assertEqual(self.post(self.student,"/learn/avatar/customize",**{**values,"height":999}).status_code,400)
+        with sqlite3.connect(self.path) as c:
+            self.assertEqual(c.execute("SELECT gender,skin,hair,hair_color,height,body FROM avatar_appearance").fetchone(),("feminine","deep","long","silver",112,91))
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM xp_spending").fetchone()[0],0)
+        self.assertIn(b"deep",self.student.get("/learn/avatar/2").data)
+        self.assertIn(b"long",self.student.get("/learn/shop").data)
+        self.assertIn(b"silver",self.student.get("/").data)
+        self.assertEqual(self.owner.get("/learn/avatar/customize").status_code,403)
+
+    def test_theme_cookie_precedes_css(self):
+        self.student.set_cookie("jl_theme","light")
+        response=self.student.get("/login").get_data(as_text=True)
+        self.assertIn('data-theme="light"',response)
+        self.assertLess(response.index("theme.js"),response.index("style.css"))

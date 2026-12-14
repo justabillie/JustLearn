@@ -3,6 +3,13 @@ import time
 from flask import abort, flash, g, redirect, render_template, request, url_for
 
 SCHEMA="""
+CREATE TABLE IF NOT EXISTS avatar_appearance (
+ student_id INTEGER PRIMARY KEY REFERENCES users(id),
+ gender TEXT NOT NULL CHECK(gender IN ('neutral','feminine','masculine')),
+ skin TEXT NOT NULL, hair TEXT NOT NULL, hair_color TEXT NOT NULL,
+ height INTEGER NOT NULL CHECK(height BETWEEN 80 AND 120),
+ body INTEGER NOT NULL CHECK(body BETWEEN 80 AND 120)
+);
 CREATE TABLE IF NOT EXISTS reward_catalog (
  id TEXT PRIMARY KEY, name TEXT NOT NULL, category TEXT NOT NULL,
  price INTEGER NOT NULL CHECK(price>=0), description TEXT NOT NULL,
@@ -34,6 +41,14 @@ CREATE TABLE IF NOT EXISTS notice_reads (
  PRIMARY KEY(student_id,notice_key)
 );
 """
+SKINS={"porcelain":"#f9dfce","fair":"#f1c6a8","peach":"#e8ad89","tan":"#c58e65","brown":"#986345","deep":"#67432f"}
+HAIR_COLORS={"black":"#292d39","navy":"#354864","brown":"#694637","chestnut":"#925c43","blonde":"#d5ae6c","silver":"#aab8c8","pink":"#bf819f","blue":"#4877ac"}
+HAIR_STYLES={"side":"Side swept","bob":"Bob","long":"Long","bun":"Bun","ponytail":"Ponytail","spiky":"Spiky","buzz":"Buzz cut","curly":"Curly","bald":"Bald"}
+DEFAULT_APPEARANCE=dict(gender="neutral",skin="fair",hair="side",hair_color="navy",height=100,body=100)
+def appearance_for(con,student_id):
+    row=con.execute("SELECT gender,skin,hair,hair_color,height,body FROM avatar_appearance WHERE student_id=?",(student_id,)).fetchone()
+    return dict(row) if row else dict(DEFAULT_APPEARANCE)
+
 CATALOG=[
 ("beret","Cloud beret","Headwear",120,"Soft blue cap"),
 ("headphones","Studio headphones","Headwear",260,"Padded headphones"),
@@ -65,6 +80,7 @@ def register_rewards(bp,db,require):
     def avatar(student):
         con=db()
         eq={r["category"]:r["item_id"] for r in con.execute("SELECT * FROM avatar_equipped WHERE student_id=?",(student,))}
+        eq["appearance"]=appearance_for(con,student)
         access=con.execute("SELECT expires FROM avatar_access WHERE student_id=?",(student,)).fetchone()
         return eq,(access["expires"] if access else 0)
     def peer(student):
@@ -76,6 +92,27 @@ def register_rewards(bp,db,require):
           WHERE a.student_id=? AND b.student_id=? AND c.published=1""",(uid(),student)).fetchone():
             abort(403)
         return row
+
+    @bp.route("/avatar/customize",methods=["GET","POST"])
+    @require("student")
+    def customize_avatar():
+        con=db()
+        if request.method=="POST":
+            gender=request.form.get("gender")
+            skin=request.form.get("skin")
+            hair=request.form.get("hair")
+            color=request.form.get("hair_color")
+            height=request.form.get("height",type=int)
+            body=request.form.get("body",type=int)
+            if gender not in ("neutral","feminine","masculine") or skin not in SKINS or hair not in HAIR_STYLES or color not in HAIR_COLORS or height is None or body is None or not 80<=height<=120 or not 80<=body<=120:
+                abort(400)
+            con.execute("""INSERT INTO avatar_appearance(student_id,gender,skin,hair,hair_color,height,body)
+                VALUES(?,?,?,?,?,?,?) ON CONFLICT(student_id) DO UPDATE SET gender=excluded.gender,skin=excluded.skin,hair=excluded.hair,hair_color=excluded.hair_color,height=excluded.height,body=excluded.body""",(uid(),gender,skin,hair,color,height,body))
+            con.commit()
+            flash("Appearance saved. No XP spent.")
+            return redirect(url_for("learning.customize_avatar"))
+        eq,expiry=avatar(uid())
+        return page("customize",equipped=eq,appearance=eq["appearance"],skins=SKINS,hair_colors=HAIR_COLORS,hair_styles=HAIR_STYLES,expiry=expiry,now=now())
 
     @bp.get("/shop")
     @require("student")

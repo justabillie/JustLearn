@@ -8,10 +8,10 @@
   "theme_color": "#286aa5",
   "icons": [
     {
-      "src": "app-icon.svg",
+      "src": "logo-crisp.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }
