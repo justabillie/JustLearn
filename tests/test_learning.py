@@ -29,7 +29,7 @@ class LearningTests(__import__("unittest").TestCase):
         self.publish()
         self.assertEqual(self.student.get("/learn/decks/1").status_code,403)
         self.post(self.owner,"/learn/courses/1/enroll",student_id=2)
-        self.assertIn(b"School",self.student.get("/learn/decks/1").data)
+        self.assertIn(b"School",self.student.get("/learn/decks/1",follow_redirects=True).data)
         self.assertEqual(self.post(self.student,"/learn/decks/1/cards",front="x",back="y").status_code,403)
         self.post(self.owner,"/learn/courses/1/enroll",student_id=2,action="remove")
         self.assertEqual(self.student.get("/learn/decks/1").status_code,403)

@@ -11,7 +11,7 @@ import hmac
 from learning import SCHEMA as LEARNING_SCHEMA, register_learning
 from practice import SCHEMA as PRACTICE_SCHEMA
 from assessment import SCHEMA as ASSESSMENT_SCHEMA
-from rewards import SCHEMA as REWARD_SCHEMA, seed as seed_rewards, appearance_for, saved_avatar, avatar_expiry, badges_for, spent_xp, needs_starter, ensure_starter
+from rewards import SCHEMA as REWARD_SCHEMA, seed as seed_rewards, badges_for
 from notices import build_notices
 from curriculum import SCHEMA as CURRICULUM_SCHEMA, load_payload, import_curriculum, remove_test_lessons
 
@@ -159,14 +159,6 @@ def create_app(config=None):
                 abort(400)
         if "csrf" not in session:
             session["csrf"] = secrets.token_urlsafe(32)
-        # Backfill activated sessions even if a student was created/imported after init-db.
-        if g.user and g.user["role"]=="student":
-            con=db()
-            if needs_starter(con,g.user["id"]):
-                con.execute("BEGIN IMMEDIATE")
-                ensure_starter(con,g.user["id"])
-                con.commit()
-
     @app.after_request
     def headers(response):
         if request.endpoint != "static":
@@ -203,9 +195,6 @@ def create_app(config=None):
             abort(403)
         return target
 
-    def person_avatar(student_id):
-        return saved_avatar(db(),student_id)
-
     def dashboard(code=None, target_name=None):
         rows = db().execute("""SELECT u.id,u.name,u.role,u.username,i.expires_at,i.used_at,
                                p.status AS password_status,p.approved_at, EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id) AS archived
@@ -214,7 +203,7 @@ def create_app(config=None):
                                WHERE u.owner=0 AND (?=1 OR (u.created_by=? AND u.role='student'))
                                ORDER BY u.id DESC""",(g.user["owner"],g.user["id"])).fetchall()
         return render_template("app.html", page="teacher", users=rows, code=code,
-                               target_name=target_name, now=now(), person_token=secrets.token_urlsafe(24), avatars={u["id"]:person_avatar(u["id"]) for u in rows if u["role"]=="student"})
+                               target_name=target_name, now=now(), person_token=secrets.token_urlsafe(24))
 
     @app.get("/")
     def home():
@@ -242,16 +231,13 @@ def create_app(config=None):
         if rev:
             target,done=con.execute("SELECT COUNT(*),COALESCE(SUM(answer IN (0,1)),0) FROM practice_items WHERE session_id=?",(rev["id"],)).fetchone()
         earned=con.execute("SELECT COALESCE(SUM(amount),0) FROM learning_xp WHERE student_id=?",(uid,)).fetchone()[0]
-        spent=spent_xp(con,uid)
         days={r[0].split(":")[-1] for r in con.execute("SELECT source_id FROM learning_xp WHERE student_id=? AND level=? AND source='daily_revision'",(uid,level))}
         day=date.fromisoformat(today())
         if day.isoformat() not in days: day-=timedelta(days=1)
         streak=0
         while day.isoformat() in days:
             streak+=1;day-=timedelta(days=1)
-        eq={r["category"]:r["item_id"] for r in con.execute("SELECT category,item_id FROM avatar_equipped WHERE student_id=?",(uid,))}
-        eq=saved_avatar(con,uid)
-        return render_template("app.html",page="student",notices=build_notices(con,uid),home_levels=levels,home_level=level,home_total=total,home_studied=studied,home_target=target,home_done=done,home_review=rev,home_xp=earned-spent,home_streak=streak,home_avatar=eq,home_date=datetime.now(ZONE).strftime("%A, %d %B"))
+        return render_template("app.html",page="student",notices=build_notices(con,uid),home_levels=levels,home_level=level,home_total=total,home_studied=studied,home_target=target,home_done=done,home_review=rev,home_xp=earned,home_streak=streak,home_date=datetime.now(ZONE).strftime("%A, %d %B"))
 
     @app.get("/people")
     @require("teacher")
@@ -260,7 +246,7 @@ def create_app(config=None):
 
     @app.get("/people/<int:uid>")
     @require("teacher")
-    def person_profile(uid):
+    def person_profile(uid,code=None):
         u=manageable(uid)
         con=db()
         archived=bool(con.execute("SELECT 1 FROM archived_students WHERE user_id=?",(uid,)).fetchone())
@@ -276,14 +262,15 @@ def create_app(config=None):
             courses=con.execute("SELECT * FROM courses WHERE teacher_id=? ORDER BY level DESC,id",(uid,)).fetchall()
             pupils=con.execute("SELECT id,name,username FROM users WHERE role='student' AND created_by=? ORDER BY name",(uid,)).fetchall()
             results=[];tasks=[];stats=None;xp=0
-        return render_template("app.html",page="person_profile",person=u,archived=archived,password_request=password,profile_avatar=person_avatar(uid) if u["role"]=="student" else {},profile_expiry=avatar_expiry(con,uid),profile_now=now(),profile_badges=badges_for(con,uid) if u["role"]=="student" else [],courses=courses,results=results,tasks=tasks,stats=stats,xp=xp,pupils=pupils)
+        invitation=con.execute("SELECT expires_at,used_at FROM invitations WHERE user_id=?",(uid,)).fetchone()
+        return render_template("app.html",page="person_profile",person=u,archived=archived,password_request=password,profile_badges=badges_for(con,uid) if u["role"]=="student" else [],courses=courses,results=results,tasks=tasks,stats=stats,xp=xp,pupils=pupils,code=code,invitation=invitation,profile_now=now())
 
     @app.get("/me")
     @require("student")
     def me():
-        eq={r["category"]:r["item_id"] for r in db().execute("SELECT category,item_id FROM avatar_equipped WHERE student_id=?",(g.user["id"],))}
-        eq=saved_avatar(db(),g.user["id"])
-        return render_template("app.html",page="me",profile_avatar=eq)
+        con=db();uid=g.user["id"]
+        xp=con.execute("SELECT COALESCE(SUM(amount),0) FROM learning_xp WHERE student_id=?",(uid,)).fetchone()[0]
+        return render_template("app.html",page="me",xp=xp,profile_badges=badges_for(con,uid))
 
     @app.context_processor
     def navigation_context():
@@ -351,7 +338,6 @@ def create_app(config=None):
                         con.execute("UPDATE users SET username=?,password_hash=? WHERE id=?",
                                     (username,hashed,uid))
                         con.execute("UPDATE invitations SET used_at=? WHERE user_id=?",(now(),uid))
-                        ensure_starter(con,uid)
                         audit("activated",uid,uid)
                         con.commit()
                     except sqlite3.IntegrityError:
@@ -417,7 +403,7 @@ def create_app(config=None):
         code=new_code(uid)
         audit("code_regenerated",uid)
         con.commit()
-        return dashboard(code,target["name"])
+        return person_profile(uid,code=code)
 
     @app.post("/people/<int:uid>/archive/<action>")
     @require("teacher")

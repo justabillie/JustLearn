@@ -63,6 +63,20 @@ class AuthTests(unittest.TestCase):
         self.assertEqual(self.activate(self.student,fresh).status_code,302)
         self.assertEqual(self.post(self.owner,"/people/2/regenerate").status_code,409)
 
+    def test_activation_controls_visible_and_scoped(self):
+        self.invite()
+        self.assertIn(b"Generate new code",self.owner.get("/people/2").data)
+        self.assertIn(b"Generate code",self.owner.get("/people").data)
+        response=self.post(self.owner,"/people/2/regenerate")
+        self.assertIn(b'page-person_profile',response.data)
+        self.assertIn(b'Back to parent page',response.data)
+        code=self.code(response)
+        self.activate(self.student,code)
+        data=self.owner.get("/people/2").data
+        self.assertIn(b"Already activated",data)
+        self.assertNotIn(b"Generate new code</button>",data)
+        self.assertEqual(self.post(self.owner,"/people/2/regenerate").status_code,409)
+
     def test_password_approval_and_other_session(self):
         self.activate(self.student,self.invite())
         other=self.app.test_client()
@@ -119,3 +133,4 @@ class AuthTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+

@@ -289,6 +289,8 @@ def register_learning(app, db, require):
     @require()
     def deck_detail(did):
         d,l,c=deck(did)
+        if g.user["role"]=="student":
+            return redirect(url_for("learning.start_study",did=did))
         rows=db().execute("""SELECT id,front,back,front_image IS NOT NULL AS has_front,
                          back_image IS NOT NULL AS has_back FROM cards WHERE deck_id=? ORDER BY id""",(did,)).fetchall()
         return page("deck",deck=d,lesson=l,course=c,cards=rows)

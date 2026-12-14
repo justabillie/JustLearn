@@ -54,11 +54,11 @@ class CurriculumTests(unittest.TestCase):
         self.import_fixture()
         self.post(self.owner,"/learn/courses/1/enroll",student_id=2)
         self.assertIn(b"Locked",self.student.get("/learn/lessons/1").data)
-        self.assertEqual(self.student.get("/learn/decks/1").status_code,200)
+        self.assertEqual(self.student.get("/learn/decks/1",follow_redirects=True).status_code,200)
         self.assertEqual(self.student.get("/learn/decks/2").status_code,403)
         self.assertEqual(self.post(self.student,"/learn/decks/2/practice",filter="all").status_code,403)
         self.assertEqual(self.owner.get("/learn/decks/2").status_code,200)
-        self.assertEqual(self.student.get("/learn/decks/12").status_code,200)
+        self.assertEqual(self.student.get("/learn/decks/12").status_code,302)
         self.assertEqual(self.student.get("/learn/decks/13").status_code,403)
         r=self.post(self.student,"/learn/decks/1/practice",filter="all")
         self.assertEqual(r.status_code,302)
@@ -66,10 +66,10 @@ class CurriculumTests(unittest.TestCase):
         complete=self.student.get("/learn/practice/1").data
         self.assertIn(b"Next unlocked unit",complete)
         self.assertIn(b'href="/learn/decks/2"',complete)
-        self.assertEqual(self.student.get("/learn/decks/2").status_code,200)
+        self.assertEqual(self.student.get("/learn/decks/2",follow_redirects=True).status_code,200)
         self.assertEqual(self.student.get("/learn/decks/3").status_code,403)
         self.assertEqual(self.student.get("/learn/decks/13").status_code,403)
-        self.assertIn(b'href="/learn/lessons/1" aria-label="Back to parent page"',self.student.get("/learn/decks/2").data)
+        self.assertIn(b'href="/learn/lessons/1" aria-label="Back to parent page"',self.student.get("/learn/decks/2",follow_redirects=True).data)
 
     def test_course_deletion_cascades_import_metadata(self):
         self.import_fixture()

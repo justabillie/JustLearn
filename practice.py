@@ -159,11 +159,11 @@ def register_practice(bp,db,require,deck):
         sid=create_session(level,None,"revision","all",today(),selected)
         con.commit();return redirect(url_for("learning.session_detail",sid=sid))
 
-    @bp.post("/decks/<int:did>/practice")
+    @bp.route("/decks/<int:did>/practice",methods=["GET","POST"])
     @require("student")
     def start_study(did):
         d,l,c=deck(did)
-        filter=request.form.get("filter","all")
+        filter=request.form.get("filter","all") if request.method=="POST" else "all"
         if filter not in ("all","known","unknown","new"): abort(400)
         con=db();con.execute("BEGIN IMMEDIATE")
         s=con.execute("SELECT id FROM practice_sessions WHERE student_id=? AND deck_id=? AND kind='study' AND filter=? AND completed_at IS NULL",(uid(),did,filter)).fetchone()
@@ -172,7 +172,11 @@ def register_practice(bp,db,require,deck):
         rows=visible_cards(c["level"],False,did)
         rows=[r for r in rows if filter=="all" or (filter=="known" and r["known"]==1) or (filter=="unknown" and r["known"]==0) or (filter=="new" and r["known"] is None)]
         if not rows:
-            con.rollback();flash("No cards match this filter.");return redirect(url_for("learning.deck_detail",did=did))
+            con.rollback();flash("No cards match this filter.")
+            previous=request.form.get("return_session",type=int)
+            if previous and con.execute("SELECT 1 FROM practice_sessions WHERE id=? AND student_id=? AND deck_id=?",(previous,uid(),did)).fetchone():
+                return redirect(url_for("learning.session_detail",sid=previous))
+            return redirect(url_for("learning.lesson_detail",lid=l["id"]))
         if request.form.get("shuffle")=="1": RNG.shuffle(rows)
         sid=create_session(c["level"],did,"study",filter,None,rows)
         con.commit();return redirect(url_for("learning.session_detail",sid=sid))
@@ -184,8 +188,11 @@ def register_practice(bp,db,require,deck):
         finish_if_ready(s)
         s=owned_session(sid);items=active_items(s) if not s["completed_at"] else []
         stats=con.execute("SELECT COUNT(*) total,COALESCE(SUM(answer IN (0,1)),0) done,COALESCE(SUM(answer=1),0) known FROM practice_items WHERE session_id=?",(sid,)).fetchone()
+        study_deck,study_lesson=(None,None)
+        if s["deck_id"]:
+            study_deck,study_lesson,_=deck(s["deck_id"])
         con.commit()
-        return page("session",practice=s,item=items[0] if items else None,stats=stats,next_unit=next_deck(con,s["deck_id"],uid()) if s["completed_at"] and s["deck_id"] else None)
+        return page("session",practice=s,item=items[0] if items else None,stats=stats,study_deck=study_deck,study_lesson=study_lesson,next_unit=next_deck(con,s["deck_id"],uid()) if s["completed_at"] and s["deck_id"] else None)
 
     @bp.post("/practice/<int:sid>/answer")
     @require("student")

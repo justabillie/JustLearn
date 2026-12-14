@@ -42,8 +42,8 @@ class FlexibleTests(unittest.TestCase):
             self.assertEqual(con.execute("SELECT COUNT(*) FROM attempts").fetchone()[0],1)
     def test_teacher_avatar_scope(self):
         self.activate(self.student,self.invite())
-        self.assertEqual(self.owner.get("/learn/avatar/2").status_code,200)
-        self.assertEqual(self.owner.get("/learn/reward-admin").status_code,200)
+        self.assertEqual(self.owner.get("/learn/avatar/2").status_code,302)
+        self.assertEqual(self.owner.get("/learn/reward-admin").status_code,302)
         self.assertEqual(self.student.get("/learn/reward-admin").status_code,403)
 
     def test_revision_disabled_category_excluded(self):

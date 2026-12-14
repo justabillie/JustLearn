@@ -32,9 +32,6 @@ def build_notices(con,student):
         if pref and not pref["reminder"]:continue
         reminder_time=pref["reminder_time"] if pref else "08:00"
         add("revision:"+level+":"+str(s["category_id"])+":"+day,level+" · "+s["category_title"]+" revision","Due today · Reminder "+reminder_time,url_for("learning.review"),2)
-    for r in con.execute("""SELECT g.*,u.name,r.name item FROM greetings g JOIN users u ON u.id=g.sender JOIN reward_catalog r ON r.id=g.item_id
-      WHERE g.recipient=? ORDER BY g.created DESC LIMIT 100""",(student,)):
-        add("greet:"+str(r["id"]),r["name"]+" sent a greeting",r["item"]+" · "+timestamp(r["created"]),url_for("learning.greeting",gid=r["id"]),3)
     read={r[0] for r in con.execute("SELECT notice_key FROM notice_reads WHERE student_id=?",(student,))}
     for n in notices:n["unread"]=n["key"] not in read
     return sorted(notices,key=lambda n:n["priority"])
