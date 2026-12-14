@@ -11,6 +11,8 @@ import hmac
 from learning import SCHEMA as LEARNING_SCHEMA, register_learning
 from practice import SCHEMA as PRACTICE_SCHEMA
 from assessment import SCHEMA as ASSESSMENT_SCHEMA
+from rewards import SCHEMA as REWARD_SCHEMA, seed as seed_rewards
+from notices import build_notices
 
 import click
 from flask import (Flask, abort, flash, g, redirect, render_template,
@@ -90,7 +92,8 @@ def create_app(config=None):
             g.db.close()
 
     def init_db():
-        db().executescript(SCHEMA + LEARNING_SCHEMA + PRACTICE_SCHEMA + ASSESSMENT_SCHEMA)
+        db().executescript(SCHEMA + LEARNING_SCHEMA + PRACTICE_SCHEMA + ASSESSMENT_SCHEMA + REWARD_SCHEMA)
+        seed_rewards(db())
         db().commit()
 
     def audit(action, target=None, actor=None):
@@ -201,7 +204,7 @@ def create_app(config=None):
             return redirect(url_for("sign_in"))
         if g.user["role"]=="teacher":
             return dashboard()
-        return render_template("app.html",page="student")
+        return render_template("app.html",page="student",notices=build_notices(db(),g.user["id"]))
 
     @app.route("/login",methods=["GET","POST"])
     def sign_in():

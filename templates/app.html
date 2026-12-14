@@ -8,6 +8,7 @@
 <link rel="icon" href="{{ url_for('static',filename='logo.svg') }}" type="image/svg+xml">
 <link rel="stylesheet" href="{{ url_for('static',filename='style.css') }}">
 <script src="{{ url_for('static',filename='app.js') }}" defer></script>
+<script src="{{ url_for('static',filename='chibi.js') }}" defer></script>
 </head>
 <body>
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{ session.csrf }}">{% endmacro %}
@@ -35,7 +36,7 @@
 <section class="panel invite" aria-live="polite"><h2>Code for {{ target_name }}</h2><p>Copy now and share privately. Valid for 24 hours; only usable once.</p><output id="activation-code">{{ code }}</output><button type="button" id="copy-code">Copy code</button><small id="copy-status" role="status"></small></section>
 {% endif %}
 <a class="panel tile-link" href="{{ url_for('learning.index') }}"><span class="level-icon">学</span><span><strong>Courses &amp; flashcards</strong><small>Manage learning content</small></span><span class="arrow">›</span></a>
-<a class="panel tile-link" href="{{ url_for('learning.assessments') }}"><span class="level-icon">✓</span><span><strong>Tests &amp; assignments</strong><small>Author, schedule and review</small></span><span class="arrow">›</span></a><section class="panel"><h2>Add a person</h2><form method="post" action="{{ url_for('create_person') }}" class="stack">{{ csrf() }}<input type="hidden" name="person_token" value="{{ person_token }}"><label>Display name<input name="name" required maxlength="80" placeholder="Test Student"></label><label>Role<select name="role"><option value="student">Student</option>{% if g.user.owner %}<option value="teacher">Teacher</option>{% endif %}</select></label><label class="check"><input type="checkbox" name="confirm_same_name" value="1">A different person with the same name (only if necessary)</label><button class="primary">Create &amp; generate code</button></form></section>
+<a class="panel tile-link" href="{{ url_for('learning.assessments') }}"><span class="level-icon">✓</span><span><strong>Tests &amp; assignments</strong><small>Author, schedule and review</small></span><span class="arrow">›</span></a>{% if g.user.owner %}<a class="panel tile-link" href="{{ url_for('learning.reward_admin') }}"><span class="level-icon">✦</span><span>Reward management</span><span class="arrow">›</span></a>{% endif %}<section class="panel"><h2>Add a person</h2><form method="post" action="{{ url_for('create_person') }}" class="stack">{{ csrf() }}<input type="hidden" name="person_token" value="{{ person_token }}"><label>Display name<input name="name" required maxlength="80" placeholder="Test Student"></label><label>Role<select name="role"><option value="student">Student</option>{% if g.user.owner %}<option value="teacher">Teacher</option>{% endif %}</select></label><label class="check"><input type="checkbox" name="confirm_same_name" value="1">A different person with the same name (only if necessary)</label><button class="primary">Create &amp; generate code</button></form></section>
 <section><h2>People <small>{{ users|length }}</small></h2>
 {% for u in users %}
 <article class="panel person"><div class="person-head"><div><strong>{{ u.name }}</strong><p>{{ u.role|capitalize }} · ID #{{ u.id }} · {{ ('@' ~ u.username) if u.username else ('Code expired' if u.expires_at and u.expires_at<=now else 'Awaiting activation') }}</p></div><span class="status">{{ 'Archived' if u.archived else ('Active' if u.username else 'Pending') }}</span></div>
@@ -45,9 +46,13 @@
 </section>
 {% elif page=='student' %}
 <div class="eyebrow">STUDENT WORKSPACE</div><h1>こんにちは、{{ g.user.name }}。</h1><p>Welcome to JustLearn.</p>
-<section class="panel"><h2>Needs your attention</h2><p>Check available tests, deadlines and assignments.</p><a class="button-link" href="{{ url_for('learning.assessments') }}">Tests &amp; assignments ›</a></section>
-<section class="panel"><h2>Reminders & daily revision</h2><a class="button-link" href="{{ url_for('learning.review') }}">View daily review ›</a></section><a class="panel tile-link" href="{{ url_for('learning.leaderboard') }}"><span class="level-icon">★</span><span>Streak &amp; leaderboard</span><span class="arrow">›</span></a>
+<section class="panel"><h2>Needs your attention</h2>{% for n in notices if n.priority<2 %}<a class="tile-link compact" href="{{ n.url }}"><span class="level-icon">✓</span><span><strong>{{ n.title }}</strong><small>{{ n.detail }}</small></span><span class="arrow">›</span></a>{% else %}<p>No pending tests or assignments.</p>{% endfor %}<a class="button-link" href="{{ url_for('learning.assessments') }}">Tests &amp; assignments ›</a></section>
+<section class="panel"><h2>Reminders</h2>{% for n in notices if n.priority==2 %}<p><a href="{{ n.url }}">{{ n.title }}</a> · {{ n.detail }}</p>{% endfor %}<div class="actions"><a class="button-link" href="{{ url_for('learning.review') }}">Daily review</a><a class="button-link" href="{{ url_for('learning.notifications') }}">Notifications ({{ notices|selectattr('unread')|list|length }} new)</a></div></section><a class="panel tile-link" href="{{ url_for('learning.avatar_profile',student_id=g.user.id) }}"><span class="level-icon">☺</span><span>My chibi</span><span class="arrow">›</span></a><a class="panel tile-link" href="{{ url_for('learning.shop') }}"><span class="level-icon">✦</span><span>Chibi shop &amp; XP wallet</span><span class="arrow">›</span></a><a class="panel tile-link" href="{{ url_for('learning.leaderboard') }}"><span class="level-icon">★</span><span>Streak &amp; leaderboard</span><span class="arrow">›</span></a>
 <section class="panel"><h2>Your courses</h2><p>Browse your assigned lessons and flashcards.</p><a class="button-link" href="{{ url_for('learning.index') }}">Learn ›</a></section>
+{% elif page=='rewards' %}{% include 'rewards.html' %}
+{% elif page=='notifications' %}
+<h1>Notifications</h1><form method="post" action="{{ url_for('learning.read_notifications') }}">{{ csrf() }}<button name="key" value="all">Mark all read</button></form>
+{% for n in notices %}<form class="panel" method="post" action="{{ url_for('learning.read_notifications') }}">{{ csrf() }}<button class="notice-button" name="key" value="{{ n.key }}"><strong>{{ n.title }}</strong><small>{{ n.detail }}{% if n.unread %} · New{% endif %}</small></button></form>{% else %}<p>You're all caught up.</p>{% endfor %}
 {% elif page=='assessment' %}
 {% include 'assessment.html' %}
 {% elif page=='practice' %}

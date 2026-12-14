@@ -277,4 +277,8 @@ def register_learning(app, db, require):
     register_practice(bp,db,require,deck)
     from assessment import register_assessment
     register_assessment(bp,db,require,course,value,image)
+    from rewards import register_rewards
+    from notices import register_notices
+    register_rewards(bp,db,require)
+    register_notices(bp,db,require)
     app.register_blueprint(bp)
