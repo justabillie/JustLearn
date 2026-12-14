@@ -11,7 +11,7 @@ import hmac
 from learning import SCHEMA as LEARNING_SCHEMA, register_learning
 from practice import SCHEMA as PRACTICE_SCHEMA
 from assessment import SCHEMA as ASSESSMENT_SCHEMA
-from rewards import SCHEMA as REWARD_SCHEMA, seed as seed_rewards, appearance_for
+from rewards import SCHEMA as REWARD_SCHEMA, seed as seed_rewards, appearance_for, saved_avatar, avatar_expiry, badges_for
 from notices import build_notices
 
 import click
@@ -196,9 +196,7 @@ def create_app(config=None):
         return target
 
     def person_avatar(student_id):
-        eq={r["category"]:r["item_id"] for r in db().execute("SELECT category,item_id FROM avatar_equipped WHERE student_id=?",(student_id,))}
-        eq["appearance"]=appearance_for(db(),student_id)
-        return eq
+        return saved_avatar(db(),student_id)
 
     def dashboard(code=None, target_name=None):
         rows = db().execute("""SELECT u.id,u.name,u.role,u.username,i.expires_at,i.used_at,
@@ -270,7 +268,7 @@ def create_app(config=None):
             courses=con.execute("SELECT * FROM courses WHERE teacher_id=? ORDER BY level DESC,id",(uid,)).fetchall()
             pupils=con.execute("SELECT id,name,username FROM users WHERE role='student' AND created_by=? ORDER BY name",(uid,)).fetchall()
             results=[];tasks=[];stats=None;xp=0
-        return render_template("app.html",page="person_profile",person=u,archived=archived,password_request=password,profile_avatar=person_avatar(uid) if u["role"]=="student" else {},courses=courses,results=results,tasks=tasks,stats=stats,xp=xp,pupils=pupils)
+        return render_template("app.html",page="person_profile",person=u,archived=archived,password_request=password,profile_avatar=person_avatar(uid) if u["role"]=="student" else {},profile_expiry=avatar_expiry(con,uid),profile_now=now(),profile_badges=badges_for(con,uid) if u["role"]=="student" else [],courses=courses,results=results,tasks=tasks,stats=stats,xp=xp,pupils=pupils)
 
     @app.get("/me")
     @require("student")
@@ -444,7 +442,7 @@ def create_app(config=None):
         # Explicit, dependency-ordered cleanup; shared teaching content is untouched.
         for table in ("practice_sessions","card_progress","studied_decks","level_preferences",
                       "attempts","submissions","learning_xp","xp_spending","avatar_equipped",
-                      "reward_inventory","avatar_access","avatar_appearance","notice_reads","enrollments"):
+                      "reward_inventory","avatar_access","avatar_appearance","notice_reads","enrollments","pet_progress","pet_food"):
             con.execute("DELETE FROM "+table+" WHERE student_id=?",(uid,))
         for table in ("invitations","password_requests","archived_students"):
             con.execute("DELETE FROM "+table+" WHERE user_id=?",(uid,))

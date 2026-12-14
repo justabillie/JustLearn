@@ -101,3 +101,13 @@ document.getElementById("people-search")?.addEventListener("input",filterPeople)
 document.addEventListener("click",e=>{for(const d of document.querySelectorAll(".overflow-menu[open]"))if(!d.contains(e.target))d.open=false});
 const category=document.getElementById("shop-category"),ownedOnly=document.getElementById("shop-owned");function filterShop(){let count=0;for(const item of document.querySelectorAll(".shop-item")){const show=(!category||category.value==="All"||item.dataset.category===category.value)&&(!ownedOnly?.checked||item.dataset.owned==="1");item.hidden=!show;if(show)count++}const empty=document.getElementById("empty-shop");if(empty)empty.hidden=!!count;const countLabel=document.getElementById("collection-count");if(countLabel)countLabel.textContent=count+" items"}
 category?.addEventListener("change",filterShop);ownedOnly?.addEventListener("change",filterShop);
+
+let shopTab="All";
+for(const button of document.querySelectorAll("[data-shop-tab]"))button.addEventListener("click",()=>{
+ shopTab=button.dataset.shopTab;
+ for(const b of document.querySelectorAll("[data-shop-tab]"))b.setAttribute("aria-pressed",String(b===button));
+ let count=0;
+ for(const item of document.querySelectorAll(".shop-item")){item.hidden=shopTab!=="All"&&item.dataset.category!==shopTab;if(!item.hidden)count++}
+ const empty=document.getElementById("empty-shop");if(empty)empty.hidden=count!==0;
+ const label=document.getElementById("collection-count");if(label)label.textContent=count+" items";
+});
