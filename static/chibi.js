@@ -137,7 +137,7 @@ for(const canvas of document.querySelectorAll(".item-thumb")){
 for(const canvas of document.querySelectorAll(".hair-thumb")){draw(canvas,model({appearance:{hair:canvas.dataset.hair}}),.16,.04,2.94,1.22,false)}
 for(const canvas of document.querySelectorAll(".chibi-view")){
  let initial={};try{initial=JSON.parse(canvas.dataset.equipped||"{}")}catch{}
- let eq={...initial},selected=new Map(),yaw=.10,pitch=.055,anim=canvas.dataset.animation||"",start=performance.now(),raf=0,drag=false,lx=0,ly=0,visible=true,showOriginal=false,prev=0;
+ let eq={...initial},selected=new Map(Object.entries(initial).filter(([key])=>key!=="appearance")),yaw=.10,pitch=.055,anim=canvas.dataset.animation||"",start=performance.now(),raf=0,drag=false,lx=0,ly=0,visible=true,showOriginal=false,prev=0;
  const canRotate=canvas.dataset.rotate==="1",preview=canvas.dataset.preview==="1",portrait=canvas.dataset.portrait==="1";
  function render(t=performance.now()){let sec=(t-start)/1000;let run=!!anim&&sec<3.8;const current=showOriginal?initial:eq;const h=Number(current.appearance?.height||100)/100;draw(canvas,model(current,run?anim:"",sec,run),yaw,pitch,(portrait?2.54:2.08)*h,portrait?1.55:3.05*h,!portrait,!portrait&&!run)}
  function loop(t){if(visible&&t-prev>38){render(t);prev=t}if(visible&&!reduced&&anim&&(t-start)<3900)raf=requestAnimationFrame(loop);else raf=0}
@@ -152,10 +152,16 @@ for(const canvas of document.querySelectorAll(".chibi-view")){
  else {selected.set(cat,id);if(cat==="Animation")anim=id;else if(cat!=="Access"){eq[cat]=id;anim=""}else{anim="";yaw+=.6}}
  for(const b of document.querySelectorAll(".item-preview")){const active=selected.get(b.dataset.category)===b.dataset.item;b.setAttribute("aria-pressed",String(active));b.closest(".shop-item")?.classList.toggle("is-selected",active)}
  const title=document.getElementById("preview-label");if(title)title.textContent=repeat?"Removed from preview":"Trying on · "+button.dataset.name;
+ const action=document.getElementById("shop-action"),item=button.closest(".shop-item");
+ if(action&&item){const form=item.querySelector(".item-action-form"),submit=form?.querySelector("button");action.onclick=null;action.disabled=true;
+ if(submit&&item.dataset.owned==="1"){const remove=eq[cat]!==id&&initial[cat]===id;const equip=eq[cat]===id&&initial[cat]!==id; if(remove||equip){submit.value=remove?"remove":"equip";action.disabled=false;action.textContent=remove?"Remove from outfit":"Equip item";action.onclick=()=>form.requestSubmit(submit)}else action.textContent="No change to save"}
+ else if(submit&&!repeat){action.disabled=submit.disabled;action.textContent=submit.disabled?"Not enough XP":"Buy · "+item.dataset.price+" XP";action.onclick=()=>form.requestSubmit(submit)}
+ else action.textContent=repeat?"Select an item":"Pass active"}
+
  const compare=document.getElementById("compare-avatar");if(compare)compare.textContent="Compare";update()
  });
- document.getElementById("reset-avatar")?.addEventListener("click",()=>{eq={...initial};selected.clear();document.querySelectorAll(".item-preview").forEach(b=>b.setAttribute("aria-pressed","false"));showOriginal=false;anim="";yaw=.10;pitch=.055;document.querySelectorAll(".shop-item").forEach(e=>e.classList.remove("is-selected"));document.getElementById("preview-label").textContent="Your current look";document.getElementById("compare-avatar").textContent="Show current look";update()});
- document.getElementById("compare-avatar")?.addEventListener("click",e=>{showOriginal=!showOriginal;e.currentTarget.textContent=showOriginal?"Show try-on":"Show current look";update()});
+ document.getElementById("reset-avatar")?.addEventListener("click",()=>{eq={...initial};selected=new Map(Object.entries(initial).filter(([key])=>key!=="appearance"));document.querySelectorAll(".item-preview").forEach(b=>b.setAttribute("aria-pressed",String(selected.get(b.dataset.category)===b.dataset.item)));const action=document.getElementById("shop-action");if(action){action.disabled=true;action.textContent="Select an item";action.onclick=null}showOriginal=false;anim="";yaw=.10;pitch=.055;document.querySelectorAll(".shop-item").forEach(e=>e.classList.remove("is-selected"));document.getElementById("preview-label").textContent="Your current look";document.getElementById("compare-avatar").textContent="Compare";update()});
+ document.getElementById("compare-avatar")?.addEventListener("click",e=>{showOriginal=!showOriginal;e.currentTarget.textContent=showOriginal?"Show try-on":"Compare";update()});
  }
  canvas.closest(".avatar-panel")?.querySelector("[data-replay]")?.addEventListener("click",()=>{anim=canvas.dataset.animation||eq.Animation||"wave";start=performance.now();update()});
  if("IntersectionObserver" in window)new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;if(visible)update();else{cancelAnimationFrame(raf);raf=0}}).observe(canvas);

@@ -9,14 +9,23 @@
 <title>JustLearn · 学</title>
 <link rel="icon" href="{{ url_for('static',filename='logo-crisp.svg') }}" type="image/svg+xml">
 <script src="{{ url_for('static',filename='theme.js') }}"></script>
-<link rel="stylesheet" href="{{ url_for('static',filename='style.css',v='product4') }}">
-<script src="{{ url_for('static',filename='app.js') }}" defer></script>
-<script src="{{ url_for('static',filename='chibi.js') }}" defer></script>
+<link rel="stylesheet" href="{{ url_for('static',filename='style.css',v='product5') }}">
+<script src="{{ url_for('static',filename='app.js',v='product5') }}" defer></script>
+<script src="{{ url_for('static',filename='chibi.js',v='product5') }}" defer></script>
 </head>
 <body class="page-{{ page }}{% if view is defined %} view-{{ view }}{% endif %}{% if g.user %} signed-in role-{{ g.user.role }}{% endif %}">
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{ session.csrf }}">{% endmacro %}
 {% macro glyph(name) %}<svg class="glyph glyph-{{ name }}" viewBox="0 0 24 24" aria-hidden="true"><use href="{{ url_for('static',filename='ui-icons.svg') }}#{{ name }}"></use></svg>{% endmacro %}
-<header class="top"><div class="header-leading">{% if g.user and page not in ["student","teacher_home","teacher","me"] and not (page=="learning" and view=="index") %}<a class="back-control" href="{{ url_for('home') }}" data-back aria-label="Back">‹</a>{% endif %}<a class="brand" href="{{ url_for('home') }}"><img src="{{ url_for('static',filename='logo-crisp.svg') }}" alt=""><span>Just<span class="accent">Learn</span></span></a></div><div class="header-tools">{% if g.user and g.user.role=="student" %}<a class="icon-button bell" href="{{ url_for('learning.notifications') }}" aria-label="Notifications, {{ unread_count }} unread">{{ glyph("bell") }}{% if unread_count %}<span class="unread">{{ unread_count if unread_count<100 else "99+" }}</span>{% endif %}</a>{% endif %}<button id="theme" type="button" class="icon-button" aria-label="Change appearance">◐</button></div></header>
+{% set parent_url=none %}
+{% if g.user %}
+{% if page=='person_profile' or page=='delete_student' %}{% set parent_url=url_for('people') if page=='person_profile' else url_for('person_profile',uid=target.id) %}
+{% elif page=='learning' %}{% if view=='course' %}{% set parent_url=url_for('learning.index') %}{% elif view in ['lesson','delete_course'] %}{% set parent_url=url_for('learning.course_detail',cid=course.id) %}{% elif view=='deck' %}{% set parent_url=url_for('learning.lesson_detail',lid=lesson.id) %}{% elif view=='edit_card' %}{% set parent_url=url_for('learning.deck_detail',did=deck.id) %}{% endif %}
+{% elif page=='assessment' %}{% if view in ['take','result','review_attempt'] %}{% set parent_url=url_for('learning.exam_detail',eid=exam.id) %}{% elif view in ['exam_teacher','exam_student','assignment'] %}{% set parent_url=url_for('learning.assessments') %}{% elif view=='index' and request.args.get('cid') %}{% if request.args.get('lid') %}{% set parent_url=url_for('learning.lesson_detail',lid=request.args.get('lid')|int) %}{% else %}{% set parent_url=url_for('learning.course_detail',cid=request.args.get('cid')|int) %}{% endif %}{% endif %}
+{% elif page=='practice' %}{% if view=='session' %}{% set parent_url=url_for('learning.deck_detail',did=practice.deck_id) if practice.deck_id else url_for('learning.review') %}{% elif view=='activity' %}{% set parent_url=url_for('person_profile',uid=student.id) %}{% elif view=='review' %}{% set parent_url=url_for('learning.index') %}{% elif view=='leaderboard' %}{% set parent_url=url_for('me') %}{% endif %}
+{% elif page=='rewards' %}{% if view in ['shop','customize'] %}{% set parent_url=url_for('learning.avatar_profile',student_id=g.user.id) %}{% elif view=='avatar' and student.id!=g.user.id %}{% set parent_url=url_for('person_profile',uid=student.id) if g.user.role=='teacher' else url_for('learning.leaderboard') %}{% elif view=='greeting' %}{% set parent_url=url_for('learning.notifications') %}{% elif view=='admin' %}{% set parent_url=url_for('home') %}{% endif %}
+{% elif page=='notifications' %}{% set parent_url=url_for('home') %}{% elif page=='account' and g.user.role=='student' %}{% set parent_url=url_for('me') %}{% endif %}
+{% endif %}
+<header class="top"><div class="header-leading">{% if parent_url %}<a class="back-control" href="{{ parent_url }}" aria-label="Back to parent page">‹</a>{% endif %}<a class="brand" href="{{ url_for('home') }}"><img src="{{ url_for('static',filename='logo-crisp.svg') }}" alt=""><span>Just<span class="accent">Learn</span></span></a></div><div class="header-tools">{% if g.user and g.user.role=="student" %}<a class="icon-button bell" href="{{ url_for('learning.notifications') }}" aria-label="Notifications, {{ unread_count }} unread">{{ glyph("bell") }}{% if unread_count %}<span class="unread">{{ unread_count if unread_count<100 else "99+" }}</span>{% endif %}</a>{% endif %}<button id="theme" type="button" class="icon-button" aria-label="Change appearance">◐</button></div></header>
 <main>
 {% for msg in get_flashed_messages() %}<p class="message" role="status">{{ msg }}</p>{% endfor %}
 {% if page in ['login','activate'] %}
@@ -111,7 +120,7 @@
 <a href="{{ url_for('me') }}" {% if page in ['me','account'] or (page=='practice' and view=='leaderboard') %}aria-current="page"{% endif %}>{{ glyph("me") }}Me</a>
 {% else %}
 <a href="{{ url_for('learning.assessments') }}" {% if page=='assessment' %}aria-current="page"{% endif %}>{{ glyph("test") }}Tests</a>
-<a href="{{ url_for('people') }}" {% if page=='teacher' %}aria-current="page"{% endif %}>{{ glyph("people") }}People</a>
+<a href="{{ url_for('people') }}" {% if page in ['teacher','person_profile','delete_student'] %}aria-current="page"{% endif %}>{{ glyph("people") }}People</a>
 <a href="{{ url_for('account') }}" {% if page=='account' %}aria-current="page"{% endif %}>{{ glyph("settings") }}Account</a>
 {% endif %}</nav>{% endif %}
 <div id="loading" class="loading" hidden role="status" aria-label="Loading"><div class="orbit"><canvas id="back-trail" width="280" height="230"></canvas><img src="{{ url_for('static',filename='logo-crisp.svg') }}" alt=""><canvas id="front-trail" width="280" height="230"></canvas></div><strong>Just<span class="accent">Learn</span></strong><small>Preparing your learning space</small></div>

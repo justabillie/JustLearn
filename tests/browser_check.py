@@ -1,5 +1,6 @@
 """Real-browser acceptance checks. Uses a disposable DB, never the user's data."""
 import os
+import re
 import tempfile
 import time
 import threading
@@ -70,7 +71,7 @@ with tempfile.TemporaryDirectory() as tmp:
             new_tab.emulate_media(color_scheme="dark")
             new_tab.goto(base+"/learn/",wait_until="domcontentloaded")
             expect(new_tab.locator("html")).to_have_attribute("data-theme","light")
-            assert new_tab.evaluate("getComputedStyle(document.body).backgroundColor")=="rgb(244, 247, 250)"
+            assert new_tab.evaluate("getComputedStyle(document.body).backgroundColor")=="rgb(246, 248, 251)"
             new_tab.close()
             go("/learn/avatar/customize")
             avatar=page.locator(".chibi-view")
@@ -102,7 +103,11 @@ with tempfile.TemporaryDirectory() as tmp:
             page.locator('[data-item="beret"].item-preview').click()
             expect(page.locator("#preview-label")).to_contain_text("Cloud beret")
             assert page.locator(".chibi-view").evaluate("(c)=>c.toDataURL()")!=initial
-            page.locator('[data-shop-filter="Headwear"]').click()
+            page.locator('[data-item="beret"].item-preview').click()
+            expect(page.locator("#preview-label")).to_have_text("Removed from preview")
+            expect(page.locator('[data-item="beret"].item-preview')).to_have_attribute("aria-pressed","false")
+            page.locator('[data-item="beret"].item-preview').click()
+            page.locator("#shop-category").select_option("Headwear")
             assert page.locator(".shop-item:visible").count()==6
             shot("04-shop-dark",True)
             page.locator("#compare-avatar").click()
@@ -113,12 +118,17 @@ with tempfile.TemporaryDirectory() as tmp:
             page.mouse.move(box["x"]+box["width"]/2,box["y"]+box["height"]/2)
             page.mouse.down();page.mouse.move(box["x"]+box["width"]/2+80,box["y"]+box["height"]/2,steps=8);page.mouse.up()
             assert page.locator(".chibi-view").evaluate("(c)=>c.toDataURL()")!=before
-            page.locator('[data-shop-filter="Animation"]').click()
+            page.locator("#shop-category").select_option("Animation")
+            wave=page.locator('[data-item="wave"].item-thumb')
+            wave.scroll_into_view_if_needed()
+            initial_wave=wave.evaluate("(c)=>c.toDataURL()")
+            page.wait_for_function("(old)=>document.querySelector('.item-thumb[data-item=wave]').toDataURL()!==old",arg=initial_wave)
             page.locator('[data-item="wave"].item-preview').click()
             page.wait_for_timeout(600)
             shot("05-greeting-preview")
-            page.locator('[data-shop-filter="Headwear"]').click()
-            page.locator('[data-id="beret"] form button').click()
+            page.locator("#shop-category").select_option("Headwear")
+            page.locator('[data-item="crown"].item-preview').click()
+            page.locator("#shop-action").click()
             expect(page.locator("#confirm-sheet")).to_be_visible()
             page.locator("#confirm-cancel").click()
             expect(page.locator(".wallet-main h2")).to_have_text("1200")
@@ -141,6 +151,16 @@ with tempfile.TemporaryDirectory() as tmp:
             expect(page.locator(".dashboard-hero")).to_be_visible()
             shot("08-teacher-desktop")
             go("/learn/courses/1");shot("09-teacher-course")
+            go("/people");shot("11-people-directory")
+            expect(page.locator(".directory-row").first).to_be_visible()
+            page.locator(".directory-row").first.click()
+            expect(page.locator(".person-detail")).to_be_visible()
+            expect(page.locator(".back-control")).to_have_attribute("href","/people")
+            shot("12-student-profile")
+            page.get_by_text("Learning activity",exact=True).click()
+            expect(page.locator(".back-control")).to_have_attribute("href",re.compile(r"/people/\d+$"))
+            page.locator(".back-control").click()
+            expect(page.locator(".person-detail")).to_be_visible()
             assert not errors,errors
             teacher.close();browser.close()
     finally:
