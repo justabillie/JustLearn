@@ -8,14 +8,14 @@ let gl=null;
 try{gl=surface.getContext("webgl",{alpha:true,antialias:true,premultipliedAlpha:false,preserveDrawingBuffer:true})}catch{}
 const views=[...document.querySelectorAll(".chibi-view,.item-thumb")];
 if(!views.length)return;
-if(!gl){for(const c of views){const d=c.getContext("2d");d.fillStyle=getComputedStyle(c).color||"#486884";d.font="14px system-ui";d.textAlign="center";d.fillText("3D graphics unavailable on this device",c.width/2,c.height/2);c.dataset.renderState="unavailable"}return}
+if(!gl){for(const c of views){const d=c.getContext("2d");d.fillStyle=getComputedStyle(c).color||"#486884";d.font="14px system-ui";d.textAlign="center";if(c.classList.contains("item-thumb"))d.fillText("3D unavailable",c.width/2,c.height/2);c.dataset.renderState="unavailable"}return}
 function shader(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s}
 const p=gl.createProgram();
-gl.attachShader(p,shader(gl.VERTEX_SHADER,"attribute vec3 aPos,aNormal;uniform mat4 uModel,uView;uniform vec3 uInvScale;varying vec3 n,v;void main(){vec4 q=uView*uModel*vec4(aPos,1.);gl_Position=q;n=normalize(mat3(uView)*mat3(uModel)*(aNormal*uInvScale*uInvScale));v=normalize(vec3(q.x,q.y,1.));}"));
-gl.attachShader(p,shader(gl.FRAGMENT_SHADER,"precision mediump float;varying vec3 n,v;uniform vec3 uColor;uniform float uShine;void main(){vec3 N=normalize(n);N.z=-N.z;vec3 L=normalize(vec3(-.48,.74,.70));float d=max(0.,dot(N,L));float f=max(0.,dot(N,normalize(vec3(.7,.1,.6))));float rim=pow(1.-max(0.,N.z),2.);float spec=pow(max(0.,dot(N,normalize(L+vec3(0.,0.,1.)))),24.)*uShine;vec3 col=uColor*(.63+.36*d+.15*f)+vec3(.12,.17,.23)*rim*.27+vec3(spec*.23);gl_FragColor=vec4(clamp(col,0.,1.),1.);}"));
+gl.attachShader(p,shader(gl.VERTEX_SHADER,"attribute vec3 aPos,aNormal;uniform mat4 uModel,uView,uNormalView;uniform vec3 uInvScale;varying vec3 n,v;void main(){vec4 q=uView*uModel*vec4(aPos,1.);gl_Position=q;n=normalize(mat3(uNormalView)*mat3(uModel)*(aNormal*uInvScale*uInvScale));v=normalize(vec3(q.x,q.y,1.));}"));
+gl.attachShader(p,shader(gl.FRAGMENT_SHADER,"precision mediump float;varying vec3 n,v;uniform vec3 uColor;uniform float uShine;void main(){vec3 N=normalize(n);vec3 L=normalize(vec3(-.48,.74,.70));float d=max(0.,dot(N,L));float f=max(0.,dot(N,normalize(vec3(.7,.1,.6))));float rim=pow(1.-max(0.,N.z),2.);float spec=pow(max(0.,dot(N,normalize(L+vec3(0.,0.,1.)))),24.)*uShine;vec3 col=uColor*(.63+.36*d+.15*f)+vec3(.12,.17,.23)*rim*.27+vec3(spec*.23);gl_FragColor=vec4(clamp(col,0.,1.),1.);}"));
 gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
 gl.useProgram(p);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.CULL_FACE);
-const loc={};for(const n of ["aPos","aNormal"])loc[n]=gl.getAttribLocation(p,n);for(const n of ["uModel","uView","uInvScale","uColor","uShine"])loc[n]=gl.getUniformLocation(p,n);
+const loc={};for(const n of ["aPos","aNormal"])loc[n]=gl.getAttribLocation(p,n);for(const n of ["uModel","uView","uNormalView","uInvScale","uColor","uShine"])loc[n]=gl.getUniformLocation(p,n);
 const I=()=>[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
 function mul(a,b){let r=Array(16).fill(0);for(let c=0;c<4;c++)for(let y=0;y<4;y++)for(let k=0;k<4;k++)r[c*4+y]+=a[k*4+y]*b[c*4+k];return r}
 function T(x,y,z){let a=I();a[12]=x;a[13]=y;a[14]=z;return a}
@@ -97,7 +97,7 @@ function draw(canvas,arr,yaw,pitch,center,extent,shadow=false){
  let w=canvas.width,h=canvas.height;if(surface.width!==w||surface.height!==h){surface.width=w;surface.height=h}gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(p);
  const aspect=w/h;
  const view=chain(S(1/(extent*aspect),1/extent,-.09),RX(pitch),RY(yaw),T(0,-center,0));
- gl.uniformMatrix4fv(loc.uView,false,new Float32Array(view));
+ gl.uniformMatrix4fv(loc.uView,false,new Float32Array(view));gl.uniformMatrix4fv(loc.uNormalView,false,new Float32Array(chain(RX(pitch),RY(yaw))));
  for(const o of arr){gl.bindBuffer(gl.ARRAY_BUFFER,o.geo.buf);gl.enableVertexAttribArray(loc.aPos);gl.vertexAttribPointer(loc.aPos,3,gl.FLOAT,false,24,0);gl.enableVertexAttribArray(loc.aNormal);gl.vertexAttribPointer(loc.aNormal,3,gl.FLOAT,false,24,12);gl.uniformMatrix4fv(loc.uModel,false,new Float32Array(o.m));gl.uniform3fv(loc.uInvScale,o.inv);gl.uniform3fv(loc.uColor,o.color);gl.uniform1f(loc.uShine,o.shine);gl.drawArrays(gl.TRIANGLES,0,o.geo.count)}
  const c=canvas.getContext("2d");c.clearRect(0,0,w,h);if(shadow){c.save();c.translate(w/2,h*.935);c.scale(1,.20);let grad=c.createRadialGradient(0,0,0,0,0,w*.25);grad.addColorStop(0,"rgba(36,60,87,.27)");grad.addColorStop(1,"rgba(36,60,87,0)");c.fillStyle=grad;c.fillRect(-w*.25,-w*.25,w*.5,w*.5);c.restore()}c.drawImage(surface,0,0);canvas.dataset.renderState="ready"
 }

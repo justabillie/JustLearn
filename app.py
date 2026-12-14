@@ -204,7 +204,35 @@ def create_app(config=None):
             return redirect(url_for("sign_in"))
         if g.user["role"]=="teacher":
             return render_template("app.html",page="teacher_home",people_count=db().execute("SELECT COUNT(*) FROM users u WHERE u.role='student' AND (?=1 OR u.created_by=?) AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id)",(g.user["owner"],g.user["id"])).fetchone()[0])
-        return render_template("app.html",page="student",notices=build_notices(db(),g.user["id"]))
+        con=db();uid=g.user["id"]
+        enrolled=con.execute("""SELECT DISTINCT c.level FROM courses c JOIN enrollments e ON e.course_id=c.id
+            WHERE e.student_id=? AND c.published=1 ORDER BY c.level DESC""",(uid,)).fetchall()
+        levels=[r["level"] for r in enrolled]
+        level=request.args.get("level") if request.args.get("level") in levels else (levels[0] if levels else None)
+        total=con.execute("SELECT COUNT(*) FROM decks d JOIN lessons l ON l.id=d.lesson_id JOIN courses c ON c.id=l.course_id JOIN enrollments e ON e.course_id=c.id WHERE e.student_id=? AND c.level=? AND c.published=1 AND d.published=1",(uid,level)).fetchone()[0]
+        studied=con.execute("""SELECT COUNT(*) FROM studied_decks s JOIN decks d ON d.id=s.deck_id JOIN lessons l ON l.id=d.lesson_id JOIN courses c ON c.id=l.course_id
+            JOIN enrollments e ON e.course_id=c.id AND e.student_id=s.student_id WHERE s.student_id=? AND c.level=? AND c.published=1 AND d.published=1""",(uid,level)).fetchone()[0]
+        eligible=con.execute("""SELECT COUNT(*) FROM cards ca JOIN decks d ON d.id=ca.deck_id JOIN studied_decks s ON s.deck_id=d.id
+          JOIN lessons l ON l.id=d.lesson_id JOIN courses c ON c.id=l.course_id JOIN enrollments e ON e.course_id=c.id AND e.student_id=s.student_id
+          WHERE s.student_id=? AND c.level=? AND c.published=1 AND d.published=1""",(uid,level)).fetchone()[0]
+        pref=con.execute("SELECT target FROM level_preferences WHERE student_id=? AND level=?",(uid,level)).fetchone()
+        from practice import today,ZONE
+        from datetime import datetime,date
+        rev=con.execute("SELECT * FROM practice_sessions WHERE student_id=? AND level=? AND day=? AND kind='revision'",(uid,level,today())).fetchone()
+        target=min(pref["target"] if pref else 30,eligible)
+        done=0
+        if rev:
+            target,done=con.execute("SELECT COUNT(*),COALESCE(SUM(answer IN (0,1)),0) FROM practice_items WHERE session_id=?",(rev["id"],)).fetchone()
+        earned=con.execute("SELECT COALESCE(SUM(amount),0) FROM learning_xp WHERE student_id=?",(uid,)).fetchone()[0]
+        spent=con.execute("SELECT COALESCE(SUM(amount),0) FROM xp_spending WHERE student_id=?",(uid,)).fetchone()[0]
+        days={r[0].split(":")[-1] for r in con.execute("SELECT source_id FROM learning_xp WHERE student_id=? AND level=? AND source='daily_revision'",(uid,level))}
+        day=date.fromisoformat(today())
+        if day.isoformat() not in days: day-=timedelta(days=1)
+        streak=0
+        while day.isoformat() in days:
+            streak+=1;day-=timedelta(days=1)
+        eq={r["category"]:r["item_id"] for r in con.execute("SELECT category,item_id FROM avatar_equipped WHERE student_id=?",(uid,))}
+        return render_template("app.html",page="student",notices=build_notices(con,uid),home_levels=levels,home_level=level,home_total=total,home_studied=studied,home_target=target,home_done=done,home_review=rev,home_xp=earned-spent,home_streak=streak,home_avatar=eq,home_date=datetime.now(ZONE).strftime("%A, %d %B"))
 
     @app.get("/people")
     @require("teacher")
