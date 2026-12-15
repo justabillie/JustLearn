@@ -9,15 +9,14 @@
 <title>JustLearn · 学</title>
 <link rel="icon" href="{{ url_for('static',filename='logo-crisp.svg') }}" type="image/svg+xml">
 <script src="{{ url_for('static',filename='theme.js') }}"></script>
-<link rel="stylesheet" href="{{ url_for('static',filename='style.css',v='polish11') }}">
-<script src="{{ url_for('static',filename='app.js',v='polish11') }}" defer></script>
+<link rel="stylesheet" href="{{ url_for('static',filename='style.css',v='nav-vocab12') }}">
+<script src="{{ url_for('static',filename='app.js',v='nav-vocab12') }}" defer></script>
 </head>
 <body class="page-{{ page }}{% if view is defined %} view-{{ view }}{% endif %}{% if g.user %} signed-in role-{{ g.user.role }}{% endif %}">
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{ session.csrf }}">{% endmacro %}
-{% macro glyph(name) %}<svg class="glyph glyph-{{ name }}" viewBox="0 0 24 24" aria-hidden="true"><use href="{{ url_for('static',filename='ui-icons.svg',v='polish11') }}#{{ name }}"></use></svg>{% endmacro %}
+{% macro glyph(name) %}<svg class="glyph glyph-{{ name }}" viewBox="0 0 24 24" aria-hidden="true"><use href="{{ url_for('static',filename='ui-icons.svg',v='nav-vocab12') }}#{{ name }}"></use></svg>{% endmacro %}
 {% set parent_url=none %}
 {% if g.user %}
-  {% if page not in ['student','teacher_home'] %}{% set parent_url=url_for('home') %}{% endif %}
   {% if page=='person_profile' %}{% set parent_url=url_for('people') %}
   {% elif page=='delete_student' %}{% set parent_url=url_for('person_profile',uid=target.id) %}
   {% elif page=='learning' %}
@@ -31,20 +30,21 @@
     {% elif view in ['exam_teacher','exam_student','assignment'] %}{% set parent_url=assessment_parent %}
     {% elif view=='index' and parent_course_id %}{% set parent_url=url_for('learning.lesson_detail',lid=parent_lesson_id) if parent_lesson_id else url_for('learning.course_detail',cid=parent_course_id) %}{% endif %}
   {% elif page=='practice' %}
-    {% if view=='session' %}{% set parent_url=url_for('learning.lesson_detail',lid=study_lesson.id) if study_lesson else url_for('learning.review') %}
-    {% elif view=='activity' %}{% set parent_url=url_for('person_profile',uid=student.id) %}
-    {% elif view=='review' %}{% set parent_url=url_for('learning.index') %}
-    {% elif view=='leaderboard' %}{% set parent_url=url_for('me') %}{% endif %}
+    {% if view=='session' %}{% set parent_url=url_for('learning.lesson_detail',lid=study_lesson.id) if study_lesson else url_for('learning.index',tab='review') %}
+    {% elif view=='activity' %}{% set parent_url=url_for('person_profile',uid=student.id) %}{% endif %}
   {% elif page=='rewards' and view=='avatar' %}{% set parent_url=url_for('learning.leaderboard') %}
-  {% elif page=='account' and g.user.role=='student' %}{% set parent_url=url_for('me') %}{% endif %}
+  {% elif page=='notifications' %}{% set parent_url=url_for('home') %}
+  {% elif page=='account' and g.user.role=='student' %}{% set parent_url=url_for('me') %}
+  {% elif page in ['activate','forgot_password','reset_password'] %}{% set parent_url=url_for('account') %}{% endif %}
 {% elif page in ['activate','forgot_password','reset_password'] %}{% set parent_url=url_for('sign_in') %}{% endif %}
+{% macro page_title(label) %}{% if parent_url %}<div class="page-title"><a class="back-control page-back" href="{{ parent_url }}" aria-label="Back to parent page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></a><h1>{{ label }}</h1></div>{% else %}<h1>{{ label }}</h1>{% endif %}{% endmacro %}
 <header class="top"><div class="header-leading"><a class="brand" href="{{ url_for('home') }}"><img src="{{ url_for('static',filename='logo-crisp.svg') }}" alt=""><span>Just<span class="accent">Learn</span></span></a></div><div class="header-tools">{% if g.user and (g.user.role=='student' or g.user.owner) %}<a class="icon-button bell" href="{{ url_for('learning.notifications') if g.user.role=='student' else url_for('people') }}" aria-label="Notifications, {{ unread_count }} unread">{{ glyph("bell") }}{% if unread_count %}<span class="unread">{{ unread_count if unread_count<100 else "99+" }}</span>{% endif %}</a>{% endif %}<button id="theme" type="button" class="icon-button" aria-label="Change appearance">◐</button></div></header>
-<main>{% if parent_url %}<a class="back-control page-back" href="{{ parent_url }}" aria-label="Back to parent page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>{% endif %}
+<main>
 {% for msg in get_flashed_messages() %}<p class="message" role="status">{{ msg }}</p>{% endfor %}
 {% if page in ['login','activate'] %}
 <section class="auth"><div class="auth-symbol"><img src="{{ url_for('static',filename='logo-crisp.svg') }}" alt="JustLearn 学"></div>
 <div class="eyebrow">PRIVATE LEARNING SPACE</div>
-<h1>{{ 'Welcome back.' if page=='login' else 'Begin your journey.' }}</h1>
+{{ page_title('Welcome back.' if page=='login' else 'Begin your journey.') }}
 <p>{{ 'Sign in with your username and password.' if page=='login' else 'Use the one-time code from your teacher to create your account.' }}</p>
 <form method="post" class="panel stack">
 {{ csrf() }}
@@ -57,9 +57,9 @@
 <p class="center"><a href="{{ url_for('activate' if page=='login' else 'sign_in') }}">{{ 'Have an activation code?' if page=='login' else 'Already activated? Sign in' }}</a></p>
 {% if page=='login' %}<p class="center"><a href="{{ url_for('forgot_password') }}">Forgot password?</a> · <a href="{{ url_for('reset_password') }}">Have a reset code?</a></p>{% endif %}</section>
 {% elif page=='forgot_password' %}
-<section class="auth"><h1>Forgot password?</h1><p>Request a reset code from the owner.</p><form class="panel stack" method="post">{{ csrf() }}<label>Username<input name="username" required maxlength="32" autocomplete="username" autocapitalize="none"></label><button class="primary">Request reset code</button></form><a href="{{ url_for('reset_password') }}">I have a reset code ›</a></section>
+<section class="auth">{{ page_title('Forgot password?') }}<p>Request a reset code from the owner.</p><form class="panel stack" method="post">{{ csrf() }}<label>Username<input name="username" required maxlength="32" autocomplete="username" autocapitalize="none"></label><button class="primary">Request reset code</button></form><a href="{{ url_for('reset_password') }}">I have a reset code ›</a></section>
 {% elif page=='reset_password' %}
-<section class="auth"><h1>Set a new password</h1><form class="panel stack" method="post">{{ csrf() }}<label>Reset code<input name="code" required maxlength="100" autocomplete="off" autocapitalize="none"></label><label>New password<input name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label><small id="password-status" role="status">At least 8 characters.</small><label>Confirm password<input name="confirm" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label><button class="primary">Set password</button></form></section>
+<section class="auth">{{ page_title('Set a new password') }}<form class="panel stack" method="post">{{ csrf() }}<label>Reset code<input name="code" required maxlength="100" autocomplete="off" autocapitalize="none"></label><label>New password<input name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label><small id="password-status" role="status">At least 8 characters.</small><label>Confirm password<input name="confirm" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label><button class="primary">Set password</button></form></section>
 {% elif page=='teacher_home' %}
 <h1>{{ 'Owner' if g.user.owner else 'Teacher' }} workspace</h1>{% if pending_password_count %}<a class="simple-revision" href="{{ url_for('people') }}">{{ glyph('bell') }}<strong>{{ pending_password_count }} password reset requests</strong><span class="chev">›</span></a>{% endif %}
 {% if g.user.owner %}<section class="panel dashboard-hero"><div><small>Active or invited students</small><h1>{{ people_count }}</h1><a class="button-link" href="{{ url_for('people') }}">Manage people ›</a></div>{{ glyph("people") }}</section>{% endif %}
@@ -79,7 +79,7 @@
 <span class="directory-avatar teacher-avatar" aria-hidden="true">{{ u.name[:1]|upper }}</span>
 <span class="row-copy"><strong>{{ u.name }}</strong><small>{{ ('@' ~ u.username) if u.username else 'Awaiting activation' }} · #{{ u.id }}</small></span><span class="person-state">{{ 'Archived' if u.archived else 'Active' if u.username else 'Invited' }}{% if not u.username and not u.archived %}<small>Generate code ›</small>{% endif %}{% if u.password_status=='pending' %}<small>Reset requested</small>{% endif %}</span><span class="chev">›</span></a>{% endfor %}<p class="directory-empty" id="people-empty" {% if users|selectattr('role','equalto','student')|list %}hidden{% endif %}>No matching people.</p></section>
 {% elif page=='person_profile' %}
-<div class="profile-heading person-detail"><span class="directory-avatar teacher-avatar" aria-hidden="true">{{ person.name[:1]|upper }}</span><div class="row-copy"><h1>{{ person.name }}</h1><small>{{ person.role|capitalize }} · {{ '@' ~ person.username if person.username else 'Not activated' }} · #{{ person.id }}</small><small>{{ 'Archived' if archived else 'Active' if person.username else 'Invited' }}</small></div><details class="overflow-menu"><summary aria-label="Manage account">•••</summary><div class="menu-content"><form method="post" action="{{ url_for('archive_student',uid=person.id,action='restore' if archived else 'archive') }}" data-confirm="{{ 'Restore access?' if archived else 'Suspend access? Records and published courses remain.' }}">{{ csrf() }}<button>{{ 'Restore access' if archived else 'Suspend access' }}</button></form>{% if person.role=='student' %}<a class="danger-link" href="{{ url_for('delete_student',uid=person.id) }}">Delete account</a>{% endif %}</div></details></div>
+<div class="profile-heading person-detail"><span class="directory-avatar teacher-avatar" aria-hidden="true">{{ person.name[:1]|upper }}</span><div class="row-copy">{{ page_title(person.name) }}<small>{{ person.role|capitalize }} · {{ '@' ~ person.username if person.username else 'Not activated' }} · #{{ person.id }}</small><small>{{ 'Archived' if archived else 'Active' if person.username else 'Invited' }}</small></div><details class="overflow-menu"><summary aria-label="Manage account">•••</summary><div class="menu-content"><form method="post" action="{{ url_for('archive_student',uid=person.id,action='restore' if archived else 'archive') }}" data-confirm="{{ 'Restore access?' if archived else 'Suspend access? Records and published courses remain.' }}">{{ csrf() }}<button>{{ 'Restore access' if archived else 'Suspend access' }}</button></form>{% if person.role=='student' %}<a class="danger-link" href="{{ url_for('delete_student',uid=person.id) }}">Delete account</a>{% endif %}</div></details></div>
 {% if not person.username and not archived %}<section class="panel access-panel stack"><h2>Activation code</h2><small>{{ 'Valid' if invitation and not invitation.used_at and invitation.expires_at>profile_now else 'Expired or not generated' }} · 24h</small>{% if code %}<output id="activation-code">{{ code }}</output><button type="button" id="copy-code">Copy code</button><small id="copy-status" role="status"></small>{% endif %}<form method="post" action="{{ url_for('regenerate',uid=person.id) }}">{{ csrf() }}<button class="primary">Generate new code</button></form></section>{% endif %}
 {% if profile_badges %}<div class="profile-badges">{% for badge in profile_badges %}<span>★ {{ badge }}</span>{% endfor %}</div>{% endif %}
 {% if password_request and password_request.status in ['pending','approved'] and not archived %}<section class="panel access-panel stack"><h2>Password reset</h2>{% if reset_code %}<output id="activation-code">{{ reset_code }}</output><button type="button" id="copy-code">Copy reset code</button><small id="copy-status" role="status"></small>{% endif %}<small>Single use · 24h</small><div class="actions"><form method="post" action="{{ url_for('decide_password',uid=person.id,decision='approve') }}">{{ csrf() }}<button class="primary">Generate reset code</button></form><form method="post" action="{{ url_for('decide_password',uid=person.id,decision='deny') }}">{{ csrf() }}<button>Deny</button></form></div></section>{% endif %}
@@ -87,7 +87,7 @@
 <h2>Courses</h2><div class="grouped">{% for c in courses %}<a class="list-row" href="{{ url_for('learning.course_detail',cid=c.id) }}"><span class="level-icon">{{ c.level }}</span><span class="row-copy"><strong>{{ c.title }}</strong><small>{{ 'Published' if c.published else 'Draft' }}</small></span><span class="chev">›</span></a>{% else %}<p class="directory-empty">No courses yet.</p>{% endfor %}</div>
 {% if person.role=='teacher' %}<h2>Students</h2><div class="grouped">{% for p in pupils %}<a class="list-row" href="{{ url_for('person_profile',uid=p.id) }}"><span class="row-copy"><strong>{{ p.name }}</strong><small>{{ p.username or 'Invited' }}</small></span><span class="chev">›</span></a>{% else %}<p class="directory-empty">No students yet.</p>{% endfor %}</div>{% else %}<h2>Test results</h2><div class="grouped">{% for r in results %}<div class="list-row"><span class="row-copy"><strong>{{ r.title }}</strong><small>Attempt {{ r.number }}</small></span><span>{{ 'Awaiting review' if r.passed is none else r.correct_count|string ~ '/' ~ r.total|string }}</span></div>{% else %}<p class="directory-empty">No results yet.</p>{% endfor %}</div><h2>Assignments</h2><div class="grouped">{% for t in tasks %}<div class="list-row"><span class="row-copy"><strong>{{ t.title }}</strong><small>{{ t.feedback }}</small></span><span>{{ t.status|capitalize }}</span></div>{% else %}<p class="directory-empty">No submissions yet.</p>{% endfor %}</div>{% endif %}
 {% elif page=='delete_student' %}
-<h1>Delete student account</h1>
+{{ page_title('Delete student account') }}
 <section class="panel"><h2>{{ target.name }}</h2><p>ID #{{ target.id }} · {{ ('@' ~ target.username) if target.username else 'Awaiting activation' }}</p><p>This permanently removes the student's account, enrollment, learning history, scores, submissions, XP, avatar and purchased items. Existing sign-ins and activation codes stop working. Courses and other students are not deleted.</p><p><strong>This cannot be undone.</strong> Archive instead if you want to keep the records.</p>
 <form method="post" class="stack">{{ csrf() }}<label class="check"><input type="checkbox" name="confirm" value="1" required>I understand that this account and its records will be permanently deleted.</label><div class="actions"><a class="button-link" href="{{ url_for('person_profile',uid=target.id) }}">Cancel</a><button class="danger-button">Permanently delete</button></div></form></section>
 {% elif page=='student' %}
@@ -106,7 +106,7 @@
 <div class="grouped compact-list profile-links"><a class="list-row" href="{{ url_for('learning.index',tab='review') }}">{{ glyph('review') }}<strong>Study reminders</strong><span class="chev">›</span></a><a class="list-row" href="{{ url_for('account') }}">{{ glyph('settings') }}<strong>Account & security</strong><span class="chev">›</span></a></div>
 {% elif page=='rewards' %}{% include 'rewards.html' %}
 {% elif page=='notifications' %}
-<h1>Notifications</h1>{% if notices|selectattr('unread')|list %}<form method="post" action="{{ url_for('learning.read_notifications') }}">{{ csrf() }}<button name="key" value="all">Mark all read</button></form>{% endif %}
+{{ page_title('Notifications') }}{% if notices|selectattr('unread')|list %}<form method="post" action="{{ url_for('learning.read_notifications') }}">{{ csrf() }}<button name="key" value="all">Mark all read</button></form>{% endif %}
 {% for n in notices %}<form class="panel" method="post" action="{{ url_for('learning.read_notifications') }}">{{ csrf() }}<button class="notice-button" name="key" value="{{ n.key }}"><strong>{{ n.title }}</strong><small>{{ n.detail }}{% if n.unread %} · New{% endif %}</small></button></form>{% else %}<section class="study-empty"><img src="{{ url_for('static',filename='review-mascot.svg') }}" alt=""><h2>You're all caught up.</h2><p>New reminders and tasks will appear here.</p><a class="primary button-link" href="{{ url_for('learning.index') }}">Keep learning</a></section>{% endfor %}
 {% elif page=='assessment' %}
 {% include 'assessment.html' %}
@@ -116,7 +116,7 @@
 {% elif page=='learning' %}
 {% include 'learning.html' %}
 {% elif page=='account' %}
-<h1>Account &amp; security</h1><section class="security-identity"><span class="directory-avatar teacher-avatar">{{ g.user.username[:1]|upper }}</span><div><strong>{{ g.user.name }}</strong><small>@{{ g.user.username }}</small></div></section>
+{{ page_title('Account & security') }}<section class="security-identity"><span class="directory-avatar teacher-avatar">{{ g.user.username[:1]|upper }}</span><div><strong>{{ g.user.name }}</strong><small>@{{ g.user.username }}</small></div></section>
 <section class="grouped security-group">{% if g.user.role=='student' %}<details><summary>{{ glyph('me') }}<span>Username</span><small>@{{ g.user.username }}</small></summary><form class="stack" method="post" action="{{ url_for('change_username') }}">{{ csrf() }}<label>Username<input name="username" required maxlength="32" minlength="3" value="{{ g.user.username }}" data-username-check data-check-url="{{ url_for('username_available') }}" autocomplete="username" autocapitalize="none"></label><small id="username-status" role="status"></small><label>Current password<input type="password" name="current" required maxlength="128" autocomplete="current-password"></label><button class="primary">Save</button></form></details>{% endif %}
 <details {% if pw_request and pw_request.status in ['pending','approved'] %}open{% endif %}><summary>{{ glyph('lock') }}<span>Password</span>{% if pw_request and pw_request.status in ['pending','approved'] %}<small>{{ 'Requested' if pw_request.status=='pending' else 'Code ready' }}</small>{% endif %}</summary>
 <div class="security-content">{% if allowed %}<form action="{{ url_for('change_password') }}" method="post" class="stack">{{ csrf() }}<label>Current password<input name="current" type="password" required maxlength="128" autocomplete="current-password"></label><label>New password<input name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label><label>Confirm password<input name="confirm" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label><button class="primary">Save password</button></form>

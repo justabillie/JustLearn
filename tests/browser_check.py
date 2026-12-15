@@ -81,10 +81,15 @@ with tempfile.TemporaryDirectory() as tmp:
             page.evaluate("localStorage.setItem('jl-theme','dark')")
             go("/")
             shot("03-student-home-dark",True)
-            for path,parent in [("/learn/","/"),("/learn/courses/1","/learn/"),("/learn/lessons/1","/learn/courses/1"),("/learn/assessments","/"),("/learn/exams/1","/learn/assessments?cid=1"),("/learn/assignments/1","/learn/assessments?cid=1"),("/learn/review","/learn/"),("/learn/leaderboard","/me"),("/me","/"),("/account","/me"),("/learn/notifications","/")]:
+            for path in ("/","/learn/","/learn/?tab=review","/learn/review","/learn/assessments","/learn/assessments?tab=tests","/learn/assessments?tab=tasks","/learn/leaderboard","/me"):
+                go(path)
+                expect(page.locator(".back-control")).to_have_count(0)
+            for path,parent in [("/learn/courses/1","/learn/"),("/learn/lessons/1","/learn/courses/1"),("/learn/assessments?cid=1","/learn/courses/1"),("/learn/exams/1","/learn/assessments?cid=1"),("/learn/assignments/1","/learn/assessments?cid=1"),("/account","/me"),("/learn/notifications","/")]:
                 go(path)
                 expect(page.locator(".back-control")).to_be_visible()
                 expect(page.locator(".back-control")).to_have_attribute("href",parent)
+                expect(page.locator(".page-title > .back-control")).to_have_count(1)
+                expect(page.locator("header .back-control")).to_have_count(0)
                 shot("nav-"+re.sub(r"[^a-z0-9]+","-",path))
             go("/learn/")
             expect(page.locator(".dock a")).to_have_count(5)
@@ -129,10 +134,15 @@ with tempfile.TemporaryDirectory() as tmp:
             page.get_by_role("button",name="Sign in",exact=True).click()
             expect(page.locator(".dashboard-hero")).to_be_visible()
             shot("08-teacher-desktop")
-            for path,parent in [("/people","/"),("/people/2","/people"),("/people/2/delete","/people/2"),("/learn/activity/2","/people/2"),("/learn/","/"),("/learn/courses/1","/learn/"),("/learn/courses/1/delete","/learn/courses/1"),("/learn/lessons/1","/learn/courses/1"),("/learn/decks/1","/learn/lessons/1"),("/learn/cards/1/edit","/learn/decks/1"),("/learn/assessments","/"),("/learn/exams/1","/learn/assessments?cid=1"),("/learn/assignments/1","/learn/assessments?cid=1"),("/account","/")]:
+            for path in ("/","/people","/learn/","/learn/assessments","/account"):
+                go(path)
+                expect(page.locator(".back-control")).to_have_count(0)
+            for path,parent in [("/people/2","/people"),("/people/2/delete","/people/2"),("/learn/activity/2","/people/2"),("/learn/courses/1","/learn/"),("/learn/courses/1/delete","/learn/courses/1"),("/learn/lessons/1","/learn/courses/1"),("/learn/decks/1","/learn/lessons/1"),("/learn/cards/1/edit","/learn/decks/1"),("/learn/exams/1","/learn/assessments?cid=1"),("/learn/assignments/1","/learn/assessments?cid=1")]:
                 go(path)
                 expect(page.locator(".back-control")).to_be_visible()
                 expect(page.locator(".back-control")).to_have_attribute("href",parent)
+                expect(page.locator(".page-title > .back-control")).to_have_count(1)
+                expect(page.locator("header .back-control")).to_have_count(0)
             go("/learn/courses/1");shot("09-teacher-course")
             go("/people");shot("11-people-directory")
             expect(page.locator(".directory-row").first).to_be_visible()

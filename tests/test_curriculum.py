@@ -113,3 +113,37 @@ class CurriculumTests(unittest.TestCase):
             self.assertEqual(c.execute("SELECT SUM(amount) FROM learning_xp").fetchone()[0],2)
             self.assertEqual(c.execute("SELECT COUNT(*) FROM enrollments").fetchone()[0],1)
             self.assertEqual(c.execute("PRAGMA foreign_key_check").fetchall(),[])
+
+    def test_vocab_reformat_preserves_identity_and_progress(self):
+        self.activate(self.student,self.invite())
+        self.import_fixture()
+        self.post(self.owner,"/learn/courses/1/enroll",student_id=2)
+        with sqlite3.connect(self.path) as c:
+            c.execute("UPDATE cards SET front=?,back=? WHERE deck_id=12",("食べます","tabemasu\nစားသည်"))
+            c.execute("UPDATE cards SET front=?,back=? WHERE deck_id=13",("テレビ","terebi\nရုပ်မြင်သံကြား"))
+            c.execute("UPDATE cards SET front=?,back=? WHERE deck_id=1",("山","yama\nတောင်"))
+        self.post(self.student,"/learn/decks/12/practice",filter="all")
+        with sqlite3.connect(self.path) as c:
+            item=c.execute("SELECT id FROM practice_items").fetchone()[0]
+            sid=c.execute("SELECT id FROM practice_sessions").fetchone()[0]
+        self.post(self.student,f"/learn/practice/{sid}/answer",item_id=item,known=1)
+        with sqlite3.connect(self.path) as c:
+            before=c.execute("SELECT id,deck_id FROM cards ORDER BY id").fetchall()
+            xp=c.execute("SELECT * FROM learning_xp").fetchall()
+            progress=c.execute("SELECT * FROM card_progress").fetchall()
+        runner=self.app.test_cli_runner()
+        r=runner.invoke(args=["format-n5-vocab"])
+        self.assertEqual(r.exit_code,0,str(r.exception)+" "+r.output)
+        self.assertIn("2 cards reformatted",r.output)
+        r=runner.invoke(args=["format-n5-vocab"])
+        self.assertEqual(r.exit_code,0,r.output)
+        self.assertIn("0 cards reformatted",r.output)
+        with sqlite3.connect(self.path) as c:
+            self.assertEqual(c.execute("SELECT id,deck_id FROM cards ORDER BY id").fetchall(),before)
+            self.assertEqual(c.execute("SELECT * FROM learning_xp").fetchall(),xp)
+            self.assertEqual(c.execute("SELECT * FROM card_progress").fetchall(),progress)
+            self.assertEqual(c.execute("SELECT front,back FROM cards WHERE deck_id=1").fetchone(),("山","yama\nတောင်"))
+            self.assertEqual(c.execute("SELECT front,back FROM cards WHERE deck_id=12").fetchone(),("စားသည်","食べます\nたべます"))
+            self.assertEqual(c.execute("SELECT front,back FROM cards WHERE deck_id=13").fetchone(),("ရုပ်မြင်သံကြား","テレビ"))
+        self.assertIn(b"<ruby>",self.owner.get("/learn/decks/12").data)
+        self.assertIn(b"<ruby>",self.student.get(f"/learn/practice/{sid}?item={item}").data)
