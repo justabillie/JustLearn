@@ -192,7 +192,9 @@ def create_app(config=None):
             def wrapped(*args, **kwargs):
                 if not g.user:
                     return redirect(url_for("sign_in"))
-                if role and g.user["role"] != role:
+                if role=="owner" and not g.user["owner"]:
+                    abort(403)
+                if role and role!="owner" and g.user["role"] != role:
                     abort(403)
                 return fn(*args, **kwargs)
             return wrapped
@@ -200,17 +202,18 @@ def create_app(config=None):
 
     def manageable(user_id):
         target = db().execute("SELECT * FROM users WHERE id=?",(user_id,)).fetchone()
-        if not target or target["owner"] or not (g.user["owner"] or
-                 (target["role"]=="student" and target["created_by"]==g.user["id"])):
+        if not g.user["owner"] or not target or target["owner"]:
             abort(403)
         return target
 
     def pending_password_requests():
+        if not g.user["owner"]: return 0
         return db().execute("""SELECT COUNT(*) FROM password_requests p JOIN users u ON u.id=p.user_id
           WHERE p.status='pending' AND u.owner=0 AND (?=1 OR (u.created_by=? AND u.role='student'))
           AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id)""",(g.user["owner"],g.user["id"])).fetchone()[0]
 
     def dashboard(code=None, target_name=None):
+        if not g.user["owner"]: abort(403)
         rows = db().execute("""SELECT u.id,u.name,u.role,u.username,i.expires_at,i.used_at,
                                p.status AS password_status,p.approved_at, EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id) AS archived
                                FROM users u LEFT JOIN invitations i ON i.user_id=u.id
@@ -225,7 +228,7 @@ def create_app(config=None):
         if not g.user:
             return redirect(url_for("sign_in"))
         if g.user["role"]=="teacher":
-            return render_template("app.html",page="teacher_home",pending_password_count=pending_password_requests(),people_count=db().execute("SELECT COUNT(*) FROM users u WHERE u.role='student' AND (?=1 OR u.created_by=?) AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id)",(g.user["owner"],g.user["id"])).fetchone()[0])
+            return render_template("app.html",page="teacher_home",pending_password_count=pending_password_requests(),people_count=db().execute("SELECT COUNT(*) FROM users u WHERE u.role='student' AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id)").fetchone()[0] if g.user["owner"] else 0)
         con=db();uid=g.user["id"]
         enrolled=con.execute("""SELECT DISTINCT c.level FROM courses c JOIN enrollments e ON e.course_id=c.id
             WHERE e.student_id=? AND c.published=1 ORDER BY c.level DESC""",(uid,)).fetchall()
@@ -257,12 +260,12 @@ def create_app(config=None):
         return render_template("app.html",page="student",home_rank=rank_for(con,uid,level),next_set=next_set,notices=build_notices(con,uid),home_levels=levels,home_level=level,home_total=total,home_studied=studied,home_target=target,home_done=done,home_review=rev,home_xp=earned,home_streak=streak,home_date=datetime.now(ZONE).strftime("%A, %d %B"))
 
     @app.get("/people")
-    @require("teacher")
+    @require("owner")
     def people():
         return dashboard()
 
     @app.get("/people/<int:uid>")
-    @require("teacher")
+    @require("owner")
     def person_profile(uid,code=None,reset_code=None):
         u=manageable(uid)
         con=db()
@@ -497,7 +500,7 @@ def create_app(config=None):
         return redirect(url_for("sign_in"))
 
     @app.post("/people")
-    @require("teacher")
+    @require("owner")
     def create_person():
         name=request.form.get("name","").strip()
         role=request.form.get("role","student")
@@ -533,7 +536,7 @@ def create_app(config=None):
         return dashboard(code,name)
 
     @app.post("/people/<int:uid>/regenerate")
-    @require("teacher")
+    @require("owner")
     def regenerate(uid):
         con=db()
         con.execute("BEGIN IMMEDIATE")
@@ -547,7 +550,7 @@ def create_app(config=None):
         return person_profile(uid,code=code)
 
     @app.post("/people/<int:uid>/archive/<action>")
-    @require("teacher")
+    @require("owner")
     def archive_student(uid,action):
         con=db()
         con.execute("BEGIN IMMEDIATE")
@@ -612,7 +615,7 @@ def create_app(config=None):
         click.echo("Duplicate removed. Activated account preserved.")
 
     @app.route("/people/<int:uid>/delete",methods=["GET","POST"])
-    @require("teacher")
+    @require("owner")
     def delete_student(uid):
         con=db()
         if request.method=="POST":
@@ -649,7 +652,7 @@ def create_app(config=None):
         return redirect(url_for("account"))
 
     @app.post("/people/<int:uid>/password/<decision>")
-    @require("teacher")
+    @require("owner")
     def decide_password(uid,decision):
         if decision not in ("approve","deny"):
             abort(400)

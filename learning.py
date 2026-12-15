@@ -138,7 +138,7 @@ def register_learning(app, db, require):
         c=course(cid)
         lessons=db().execute("SELECT l.*,COALESCE(r.kind,'flashcards') AS kind,COALESCE(r.revision,1) AS revision FROM lessons l LEFT JOIN category_rules r ON r.lesson_id=l.id WHERE l.course_id=? ORDER BY l.position",(cid,)).fetchall()
         students=[]
-        if g.user["role"]=="teacher":
+        if g.user["owner"]:
             students=db().execute("""SELECT u.id,u.name,u.username,EXISTS(SELECT 1 FROM enrollments
                 WHERE student_id=u.id AND course_id=?) AS enrolled FROM users u
                 WHERE u.role='student' AND (?=1 OR u.created_by=?) AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id) ORDER BY u.name,u.id""",
@@ -195,7 +195,7 @@ def register_learning(app, db, require):
         return redirect(url_for("learning.index"))
 
     @bp.post("/courses/<int:cid>/enroll")
-    @require("teacher")
+    @require("owner")
     def enroll(cid):
         course(cid,True)
         uid=request.form.get("student_id",type=int)

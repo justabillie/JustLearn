@@ -257,6 +257,7 @@ def register_rewards(bp,db,require):
     @require()
     def avatar_profile(student_id):
         if g.user["role"]=="teacher":
+            if not g.user["owner"]: abort(403)
             student=db().execute("SELECT id,name FROM users WHERE id=? AND role='student' AND (?=1 OR created_by=?)",(student_id,g.user["owner"],uid())).fetchone()
             if not student: abort(403)
             return redirect(url_for("person_profile",uid=student_id))

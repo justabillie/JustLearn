@@ -73,7 +73,8 @@ class AuthTests(unittest.TestCase):
         code=self.code(response)
         self.activate(self.student,code)
         data=self.owner.get("/people/2").data
-        self.assertIn(b"Already activated",data)
+        self.assertNotIn(b"Account activation",data)
+        self.assertNotIn(b"Activation code</h2>",data)
         self.assertNotIn(b"Generate new code</button>",data)
         self.assertEqual(self.post(self.owner,"/people/2/regenerate").status_code,409)
 
@@ -99,7 +100,21 @@ class AuthTests(unittest.TestCase):
         self.activate(teacher,self.invite("teacher"),"teacher2")
         self.assertEqual(self.post(teacher,"/people/2/regenerate").status_code,403)
         self.assertEqual(self.post(teacher,"/people",name="No",role="teacher").status_code,403)
-        self.assertEqual(self.post(teacher,"/people",name="Own learner",role="student").status_code,200)
+        self.assertEqual(self.post(teacher,"/people",name="Own learner",role="student").status_code,403)
+        # Even students created by this teacher under the old policy are now owner-managed.
+        with sqlite3.connect(self.path) as con:
+            con.execute("UPDATE users SET created_by=3 WHERE id=2")
+        for path in ("/people","/people/2","/people/2/delete","/learn/activity/2","/learn/avatar/2"):
+            self.assertEqual(teacher.get(path).status_code,403,path)
+        for path in ("/people/2/regenerate","/people/2/archive/archive","/people/2/archive/restore","/people/2/delete","/people/2/password/approve","/people/2/password/deny"):
+            self.assertEqual(self.post(teacher,path,confirm="1").status_code,403,path)
+        self.assertNotIn(b'href="/people"',teacher.get("/").data)
+        self.assertEqual(self.post(teacher,"/learn/courses",title="Teacher course",level="N5").status_code,302)
+        data=teacher.get("/learn/courses/1").data
+        self.assertNotIn(b"<summary>Enrollment</summary>",data)
+        self.assertEqual(self.post(teacher,"/learn/courses/1/enroll",student_id=2).status_code,403)
+        self.assertEqual(self.post(self.owner,"/learn/courses/1/enroll",student_id=2).status_code,302)
+        self.assertEqual(self.owner.get("/people/2").status_code,200)
 
     def test_seven_character_password_rejected(self):
         code=self.invite()

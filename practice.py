@@ -253,7 +253,7 @@ def register_practice(bp,db,require,deck):
         return page("leaderboard",rows=rows,own=own,total=own["points"] if own else 0,streak=own)
 
     @bp.get("/activity/<int:student_id>")
-    @require("teacher")
+    @require("owner")
     def activity(student_id):
         student=db().execute("SELECT * FROM users WHERE id=? AND role='student' AND (?=1 OR created_by=?)",(student_id,g.user["owner"],uid())).fetchone()
         if not student: abort(403)

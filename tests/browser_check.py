@@ -136,7 +136,7 @@ with tempfile.TemporaryDirectory() as tmp:
             expect(page.locator(".person-detail")).to_be_visible()
             expect(page.locator(".back-control")).to_have_attribute("href","/people")
             shot("12-student-profile")
-            expect(page.get_by_text("Already activated",exact=False)).to_be_visible()
+            expect(page.locator(".access-panel")).to_have_count(0)
             go("/people")
             page.get_by_role("button",name="+ Invite").click()
             page.locator('input[name=name]').fill("Pending student")
