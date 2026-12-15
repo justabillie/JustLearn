@@ -44,6 +44,10 @@ CREATE TABLE IF NOT EXISTS password_requests (
  status TEXT NOT NULL CHECK(status IN ('pending','approved','used','denied')),
  requested_at INTEGER NOT NULL, approved_at INTEGER
 );
+CREATE TABLE IF NOT EXISTS password_reset_codes (
+ user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+ digest TEXT UNIQUE NOT NULL, expires_at INTEGER NOT NULL, used_at INTEGER
+);
 CREATE TABLE IF NOT EXISTS audit (
  id INTEGER PRIMARY KEY, actor_id INTEGER REFERENCES users(id),
  target_id INTEGER REFERENCES users(id), action TEXT NOT NULL, at INTEGER NOT NULL
@@ -198,6 +202,11 @@ def create_app(config=None):
             abort(403)
         return target
 
+    def pending_password_requests():
+        return db().execute("""SELECT COUNT(*) FROM password_requests p JOIN users u ON u.id=p.user_id
+          WHERE p.status='pending' AND u.owner=0 AND (?=1 OR (u.created_by=? AND u.role='student'))
+          AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id)""",(g.user["owner"],g.user["id"])).fetchone()[0]
+
     def dashboard(code=None, target_name=None):
         rows = db().execute("""SELECT u.id,u.name,u.role,u.username,i.expires_at,i.used_at,
                                p.status AS password_status,p.approved_at, EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id) AS archived
@@ -213,7 +222,7 @@ def create_app(config=None):
         if not g.user:
             return redirect(url_for("sign_in"))
         if g.user["role"]=="teacher":
-            return render_template("app.html",page="teacher_home",people_count=db().execute("SELECT COUNT(*) FROM users u WHERE u.role='student' AND (?=1 OR u.created_by=?) AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id)",(g.user["owner"],g.user["id"])).fetchone()[0])
+            return render_template("app.html",page="teacher_home",pending_password_count=pending_password_requests(),people_count=db().execute("SELECT COUNT(*) FROM users u WHERE u.role='student' AND (?=1 OR u.created_by=?) AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id)",(g.user["owner"],g.user["id"])).fetchone()[0])
         con=db();uid=g.user["id"]
         enrolled=con.execute("""SELECT DISTINCT c.level FROM courses c JOIN enrollments e ON e.course_id=c.id
             WHERE e.student_id=? AND c.published=1 ORDER BY c.level DESC""",(uid,)).fetchall()
@@ -251,7 +260,7 @@ def create_app(config=None):
 
     @app.get("/people/<int:uid>")
     @require("teacher")
-    def person_profile(uid,code=None):
+    def person_profile(uid,code=None,reset_code=None):
         u=manageable(uid)
         con=db()
         archived=bool(con.execute("SELECT 1 FROM archived_students WHERE user_id=?",(uid,)).fetchone())
@@ -268,7 +277,7 @@ def create_app(config=None):
             pupils=con.execute("SELECT id,name,username FROM users WHERE role='student' AND created_by=? ORDER BY name",(uid,)).fetchall()
             results=[];tasks=[];stats=None;xp=0
         invitation=con.execute("SELECT expires_at,used_at FROM invitations WHERE user_id=?",(uid,)).fetchone()
-        return render_template("app.html",page="person_profile",person=u,archived=archived,password_request=password,profile_badges=badges_for(con,uid) if u["role"]=="student" else [],courses=courses,results=results,tasks=tasks,stats=stats,xp=xp,pupils=pupils,code=code,invitation=invitation,profile_now=now())
+        return render_template("app.html",page="person_profile",person=u,archived=archived,password_request=password,profile_badges=badges_for(con,uid) if u["role"]=="student" else [],courses=courses,results=results,tasks=tasks,stats=stats,xp=xp,pupils=pupils,code=code,reset_code=reset_code,invitation=invitation,profile_now=now())
 
     @app.get("/me")
     @require("student")
@@ -323,7 +332,7 @@ def create_app(config=None):
         if user and user["role"]=="student":
             notices=build_notices(db(),user["id"])
             return {"unread_count":sum(n["unread"] for n in notices),"initial_theme":theme,"my_photo":bool(db().execute("SELECT 1 FROM profile_photos WHERE user_id=?",(user["id"],)).fetchone())}
-        return {"unread_count":0,"initial_theme":theme}
+        return {"unread_count":pending_password_requests() if user and user["role"]=="teacher" else 0,"initial_theme":theme}
 
     @app.get("/service-worker.js")
     def service_worker():
@@ -391,6 +400,71 @@ def create_app(config=None):
                         login(user)
                         return redirect(url_for("home"))
         return render_template("app.html",page="activate")
+
+    @app.post("/username-available")
+    def username_available():
+        from flask import jsonify
+        username=request.form.get("username","").strip()
+        # Only activated users or holders of a valid invitation can query availability.
+        if not g.user:
+            code=request.form.get("code","").strip()
+            if not db().execute("""SELECT 1 FROM invitations i JOIN users u ON u.id=i.user_id
+              WHERE i.digest=? AND i.used_at IS NULL AND i.expires_at>? AND u.username IS NULL
+              AND NOT EXISTS(SELECT 1 FROM archived_students a WHERE a.user_id=u.id)""",(code_digest(code),now())).fetchone():
+                return jsonify(status="need_code")
+        if not USERNAME.fullmatch(username): return jsonify(status="invalid")
+        rate_limit("username_check",username.lower())
+        row=db().execute("SELECT id FROM users WHERE username=?",(username,)).fetchone()
+        return jsonify(status="taken" if row and (not g.user or row["id"]!=g.user["id"]) else "available")
+
+    def request_reset(con,uid):
+        row=con.execute("SELECT * FROM password_requests WHERE user_id=?",(uid,)).fetchone()
+        if row and (row["status"]=="pending" or (row["status"]=="approved" and row["approved_at"]>now()-86400)):
+            return
+        con.execute("""INSERT INTO password_requests VALUES(?,'pending',?,NULL)
+          ON CONFLICT(user_id) DO UPDATE SET status='pending',requested_at=excluded.requested_at,approved_at=NULL""",(uid,now()))
+        con.execute("DELETE FROM password_reset_codes WHERE user_id=?",(uid,))
+        audit("password_requested",uid,uid)
+
+    @app.route("/forgot-password",methods=["GET","POST"])
+    def forgot_password():
+        if request.method=="POST":
+            username=request.form.get("username","").strip()
+            rate_limit("forgot_password",username.lower())
+            con=db();con.execute("BEGIN IMMEDIATE")
+            target=con.execute("""SELECT id FROM users WHERE username=? AND owner=0 AND NOT EXISTS
+              (SELECT 1 FROM archived_students WHERE user_id=users.id)""",(username,)).fetchone()
+            if target: request_reset(con,target["id"])
+            con.commit()
+            flash("If this account can be recovered, your teacher has received a request. Ask them for your reset code.")
+        return render_template("app.html",page="forgot_password")
+
+    @app.route("/reset-password",methods=["GET","POST"])
+    def reset_password():
+        if request.method=="POST":
+            code=request.form.get("code","").strip()
+            password=request.form.get("password","")
+            rate_limit("reset_password",code)
+            if not 8<=len(password)<=128 or password!=request.form.get("confirm"):
+                flash("Use matching passwords of 8–128 characters.")
+            else:
+                con=db();con.execute("BEGIN IMMEDIATE")
+                target=con.execute("""SELECT r.user_id FROM password_reset_codes r JOIN users u ON u.id=r.user_id
+                  JOIN password_requests p ON p.user_id=u.id WHERE r.digest=? AND r.used_at IS NULL AND r.expires_at>?
+                  AND p.status='approved' AND u.owner=0 AND u.username IS NOT NULL AND NOT EXISTS
+                  (SELECT 1 FROM archived_students WHERE user_id=u.id)""",(code_digest(code),now())).fetchone()
+                if not target:
+                    con.rollback();flash("Invalid, expired or used reset code.")
+                else:
+                    uid=target[0]
+                    con.execute("UPDATE users SET password_hash=?,version=version+1 WHERE id=?",(generate_password_hash(password),uid))
+                    con.execute("UPDATE password_reset_codes SET used_at=? WHERE user_id=?",(now(),uid))
+                    con.execute("UPDATE password_requests SET status='used' WHERE user_id=?",(uid,))
+                    audit("password_reset",uid,uid);con.commit()
+                    login(con.execute("SELECT * FROM users WHERE id=?",(uid,)).fetchone())
+                    flash("Password updated. Other sessions have been signed out.")
+                    return redirect(url_for("home"))
+        return render_template("app.html",page="reset_password")
 
     @app.post("/logout")
     @require()
@@ -536,7 +610,7 @@ def create_app(config=None):
     @require()
     def account():
         row=db().execute("SELECT * FROM password_requests WHERE user_id=?",(g.user["id"],)).fetchone()
-        allowed=bool(g.user["owner"] or (row and row["status"]=="approved" and row["approved_at"]>now()-86400))
+        allowed=bool(g.user["owner"])
         return render_template("app.html",page="account",pw_request=row,allowed=allowed)
 
     @app.post("/account/request")
@@ -546,13 +620,7 @@ def create_app(config=None):
             abort(400)
         con=db()
         con.execute("BEGIN IMMEDIATE")
-        row=con.execute("SELECT * FROM password_requests WHERE user_id=?",(g.user["id"],)).fetchone()
-        if not row or row["status"] not in ("pending","approved") or (
-            row["status"]=="approved" and row["approved_at"]<=now()-86400):
-            con.execute("""INSERT INTO password_requests VALUES(?,'pending',?,NULL)
-              ON CONFLICT(user_id) DO UPDATE SET status='pending',requested_at=excluded.requested_at,approved_at=NULL""",
-              (g.user["id"],now()))
-            audit("password_requested",g.user["id"])
+        request_reset(con,g.user["id"])
         con.commit()
         return redirect(url_for("account"))
 
@@ -563,19 +631,25 @@ def create_app(config=None):
             abort(400)
         con=db()
         con.execute("BEGIN IMMEDIATE")
-        manageable(uid)
-        result=con.execute("""UPDATE password_requests SET status=?,approved_at=?
-                            WHERE user_id=? AND status='pending'""",
-                           ("approved" if decision=="approve" else "denied",
-                            now() if decision=="approve" else None,uid))
-        if result.rowcount:
-            audit("password_"+decision,uid)
-        con.commit()
-        return redirect(url_for("people"))
+        target=manageable(uid)
+        if not target["username"] or con.execute("SELECT 1 FROM archived_students WHERE user_id=?",(uid,)).fetchone(): abort(409)
+        row=con.execute("SELECT status FROM password_requests WHERE user_id=?",(uid,)).fetchone()
+        if not row or row["status"] not in ("pending","approved"): abort(409)
+        code=None
+        if decision=="approve":
+            code=secrets.token_urlsafe(24)
+            con.execute("""INSERT INTO password_reset_codes VALUES(?,?,?,NULL)
+               ON CONFLICT(user_id) DO UPDATE SET digest=excluded.digest,expires_at=excluded.expires_at,used_at=NULL""",(uid,code_digest(code),now()+86400))
+        else:
+            con.execute("DELETE FROM password_reset_codes WHERE user_id=?",(uid,))
+        con.execute("UPDATE password_requests SET status=?,approved_at=? WHERE user_id=?",("approved" if code else "denied",now() if code else None,uid))
+        audit("password_"+decision,uid);con.commit()
+        return person_profile(uid,reset_code=code)
 
     @app.post("/account/change")
     @require()
     def change_password():
+        if not g.user["owner"]: abort(403)
         uid=g.user["id"]
         rate_limit("password",str(uid))
         current=request.form.get("current","")

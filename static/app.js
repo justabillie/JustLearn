@@ -89,3 +89,18 @@ function filterPeople(){const q=(document.getElementById("people-search")?.value
 document.querySelectorAll("[data-person-role]").forEach(b=>b.addEventListener("click",()=>{personRole=b.dataset.personRole;document.querySelectorAll("[data-person-role]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));filterPeople()}));
 document.getElementById("people-search")?.addEventListener("input",filterPeople);document.getElementById("people-status")?.addEventListener("change",filterPeople);
 document.addEventListener("click",e=>{for(const d of document.querySelectorAll(".overflow-menu[open]"))if(!d.contains(e.target))d.open=false});
+
+function liveCredentials(){
+ const username=document.querySelector("[data-username-check]"),status=document.getElementById("username-status");
+ if(username&&status){let timer=0,seq=0;const check=()=>{clearTimeout(timer);const n=++seq,v=username.value.trim(),form=username.form;username.setCustomValidity("");
+ if(!v){status.textContent="";return}if(!/^[a-zA-Z0-9_.-]{3,32}$/.test(v)){status.textContent="Use 3–32 letters, numbers, dots, underscores or hyphens.";return}
+ timer=setTimeout(async()=>{try{const data=new FormData();data.set("csrf",form.elements.csrf.value);data.set("username",v);data.set("code",form.elements.code?.value||"");const r=await fetch(username.dataset.checkUrl,{method:"POST",body:data,credentials:"same-origin"});if(n!==seq)return;if(!r.ok){status.textContent="Availability will be checked on submission.";return}const x=await r.json();if(n!==seq)return;status.textContent=x.status==="taken"?"Username already taken":x.status==="available"?"Username available":"Enter your activation code to check availability.";username.setCustomValidity(x.status==="taken"?"Username already taken":"");}catch{if(n===seq)status.textContent="Availability will be checked on submission."}},500)};
+ username.addEventListener("input",check);username.form.elements.code?.addEventListener("input",check)}
+ for(const field of document.querySelectorAll('input[name="password"][autocomplete="new-password"]')){
+ const form=field.form,confirm=form.elements.confirm;let hint=form.querySelector("#password-status");
+ if(!hint){hint=document.createElement("small");hint.setAttribute("role","status");field.closest("label").after(hint)}
+ const update=()=>{const v=field.value;hint.textContent=v.length<8?"At least 8 characters required ("+v.length+"/8)":v.length>=12&&/[A-Z]/.test(v)&&/[a-z]/.test(v)&&/[0-9]/.test(v)?"Looks stronger":"Valid length. A longer, unique password is recommended.";if(confirm)confirm.setCustomValidity(confirm.value&&confirm.value!==v?"Passwords do not match":"")};
+ field.addEventListener("input",update);confirm?.addEventListener("input",update);
+ }
+}
+liveCredentials();
