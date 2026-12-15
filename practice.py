@@ -124,7 +124,9 @@ def register_practice(bp,db,require,deck):
                 count=db().execute("SELECT COUNT(*) FROM practice_items WHERE session_id=?",(s["id"],)).fetchone()[0]
             done=db().execute("SELECT COUNT(*) FROM practice_items WHERE session_id=? AND answer IN (0,1)",(s["id"],)).fetchone()[0] if s else 0
             summaries.append(dict(level=level,pref=pref,count=count,done=done,session=s,streak=streak(uid(),level)))
-        return page("review",summaries=summaries,day=today())
+        from reminders import categories,schedule_rows,DAYS
+        con=db()
+        return page("review",summaries=summaries,day=today(),reminder_categories=categories(con,uid()),reminders=schedule_rows(con,uid()),weekdays=DAYS,custom_mode=bool(con.execute("SELECT 1 FROM custom_reminder_mode WHERE student_id=?",(uid(),)).fetchone()))
 
     @bp.post("/review/<level>/settings")
     @require("student")

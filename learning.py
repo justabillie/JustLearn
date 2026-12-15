@@ -174,6 +174,7 @@ def register_learning(app, db, require):
           UNION ALL SELECT 1 FROM studied_decks s JOIN decks d ON d.id=s.deck_id JOIN lessons l ON l.id=d.lesson_id WHERE l.course_id=?
           UNION ALL SELECT 1 FROM attempts a JOIN exams e ON e.id=a.exam_id WHERE e.course_id=?
           UNION ALL SELECT 1 FROM submissions s JOIN assignments a ON a.id=s.assignment_id WHERE a.course_id=? LIMIT 1""",(cid,)*6).fetchone())
+        historical=historical or bool(con.execute("SELECT 1 FROM lecture_completions p JOIN lectures a ON a.id=p.lecture_id JOIN lessons l ON l.id=a.lesson_id WHERE l.course_id=?",(cid,)).fetchone())
         if request.method=="GET": return page("delete_course",course=c,historical=historical)
         if request.form.get("confirm")!="1": abort(400)
         if historical:
@@ -273,7 +274,8 @@ def register_learning(app, db, require):
             for d in decks:
                 d["reviewed"]=reviewed.get(d["id"],0)
                 d["current"]=d["id"]==current
-        return page("lesson",lesson=l,course=c,decks=decks,category_kind=kind,revision=rule["revision"] if rule else 1)
+        from lectures import list_lectures
+        return page("lesson",lesson=l,course=c,decks=decks,lectures=list_lectures(db(),lid,teacher,g.user["id"]),category_kind=kind,revision=rule["revision"] if rule else 1)
 
     @bp.post("/lessons/<int:lid>/edit")
     @require("teacher")
@@ -312,7 +314,16 @@ def register_learning(app, db, require):
             return redirect(url_for("learning.start_study",did=did))
         rows=db().execute("""SELECT id,front,back,front_image IS NOT NULL AS has_front,
                          back_image IS NOT NULL AS has_back FROM cards WHERE deck_id=? ORDER BY id""",(did,)).fetchall()
-        return page("deck",deck=d,lesson=l,course=c,cards=rows)
+        rows=list(rows)
+        if request.args.get("shuffle")=="1":
+            import random
+            random.SystemRandom().shuffle(rows)
+        selected=request.args.get("card",type=int)
+        idx=next((i for i,r in enumerate(rows) if r["id"]==selected),0)
+        # Stable normal order; shuffle picks a random card without modifying content.
+        if request.args.get("shuffle")=="1" and rows:
+            return redirect(url_for("learning.deck_detail",did=did,card=rows[0]["id"]))
+        return page("deck",deck=d,lesson=l,course=c,cards=rows,current_card=rows[idx] if rows else None,card_index=idx,previous_card=rows[idx-1] if idx>0 else None,next_card=rows[idx+1] if idx+1<len(rows) else None)
 
     @bp.post("/decks/<int:did>/edit")
     @require("teacher")
@@ -388,4 +399,8 @@ def register_learning(app, db, require):
     from notices import register_notices
     register_rewards(bp,db,require)
     register_notices(bp,db,require)
+    from reminders import register_schedule
+    from lectures import register_lectures
+    register_schedule(bp,db,require)
+    register_lectures(bp,db,require,lesson)
     app.register_blueprint(bp)

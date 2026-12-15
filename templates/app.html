@@ -9,12 +9,12 @@
 <title>JustLearn · 学</title>
 <link rel="icon" href="{{ url_for('static',filename='logo-crisp.svg') }}" type="image/svg+xml">
 <script src="{{ url_for('static',filename='theme.js') }}"></script>
-<link rel="stylesheet" href="{{ url_for('static',filename='style.css',v='account6') }}">
-<script src="{{ url_for('static',filename='app.js',v='account6') }}" defer></script>
+<link rel="stylesheet" href="{{ url_for('static',filename='style.css',v='study7') }}">
+<script src="{{ url_for('static',filename='app.js',v='study7') }}" defer></script>
 </head>
 <body class="page-{{ page }}{% if view is defined %} view-{{ view }}{% endif %}{% if g.user %} signed-in role-{{ g.user.role }}{% endif %}">
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{ session.csrf }}">{% endmacro %}
-{% macro glyph(name) %}<svg class="glyph glyph-{{ name }}" viewBox="0 0 24 24" aria-hidden="true"><use href="{{ url_for('static',filename='ui-icons.svg',v='account6') }}#{{ name }}"></use></svg>{% endmacro %}
+{% macro glyph(name) %}<svg class="glyph glyph-{{ name }}" viewBox="0 0 24 24" aria-hidden="true"><use href="{{ url_for('static',filename='ui-icons.svg',v='study7') }}#{{ name }}"></use></svg>{% endmacro %}
 {% set parent_url=none %}
 {% if g.user %}
   {% if page not in ['student','teacher_home'] %}{% set parent_url=url_for('home') %}{% endif %}
@@ -25,6 +25,7 @@
     {% elif view in ['lesson','delete_course'] %}{% set parent_url=url_for('learning.course_detail',cid=course.id) %}
     {% elif view=='deck' %}{% set parent_url=url_for('learning.lesson_detail',lid=lesson.id) %}
     {% elif view=='edit_card' %}{% set parent_url=url_for('learning.deck_detail',did=deck.id) %}{% endif %}
+  {% elif page=='lecture' %}{% set parent_url=url_for('learning.lesson_detail',lid=lesson.id) %}
   {% elif page=='assessment' %}
     {% if view in ['take','result','review_attempt'] %}{% set parent_url=url_for('learning.exam_detail',eid=exam.id) %}
     {% elif view in ['exam_teacher','exam_student','assignment'] %}{% set parent_url=assessment_parent %}
@@ -119,6 +120,7 @@
 {% include 'assessment.html' %}
 {% elif page=='practice' %}
 {% include 'practice.html' %}
+{% elif page=='lecture' %}{% include 'lecture.html' %}
 {% elif page=='learning' %}
 {% include 'learning.html' %}
 {% elif page=='account' %}
@@ -134,7 +136,7 @@
 </main>
 {% if g.user %}<nav class="dock" aria-label="Main navigation">
 <a href="{{ url_for('home') }}" {% if page in ['student','teacher_home'] %}aria-current="page"{% endif %}>{{ glyph("home") }}Home</a>
-<a href="{{ url_for('learning.index') }}" {% if page=='learning' or (page=='practice' and view in ['session','review']) %}aria-current="page"{% endif %}>{{ glyph("learn") }}{{ 'Courses' if g.user.role=='teacher' else 'Learn' }}</a>
+<a href="{{ url_for('learning.index') }}" {% if page in ['learning','lecture'] or (page=='practice' and view in ['session','review']) %}aria-current="page"{% endif %}>{{ glyph("learn") }}{{ 'Courses' if g.user.role=='teacher' else 'Learn' }}</a>
 {% if g.user.role=='student' %}
 <a href="{{ url_for('learning.assessments') }}" {% if page=='assessment' %}aria-current="page"{% endif %}>{{ glyph("tasks") }}Tasks</a>
 <a href="{{ url_for('learning.leaderboard') }}" {% if (page=='practice' and view=='leaderboard') or page=='rewards' %}aria-current="page"{% endif %}>{{ glyph("trophy") }}Rank</a>

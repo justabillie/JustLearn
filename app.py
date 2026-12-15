@@ -14,6 +14,8 @@ from assessment import SCHEMA as ASSESSMENT_SCHEMA
 from rewards import SCHEMA as REWARD_SCHEMA, seed as seed_rewards, badges_for
 from notices import build_notices
 from points import SCHEMA as POINT_SCHEMA, initialize as init_points, state as point_state
+from reminders import SCHEMA as REMINDER_SCHEMA
+from lectures import SCHEMA as LECTURE_SCHEMA
 from curriculum import SCHEMA as CURRICULUM_SCHEMA, load_payload, import_curriculum, remove_test_lessons
 
 import click
@@ -106,7 +108,7 @@ def create_app(config=None):
             g.db.close()
 
     def init_db():
-        db().executescript(SCHEMA + LEARNING_SCHEMA + PRACTICE_SCHEMA + ASSESSMENT_SCHEMA + REWARD_SCHEMA + CURRICULUM_SCHEMA + POINT_SCHEMA)
+        db().executescript(SCHEMA + LEARNING_SCHEMA + PRACTICE_SCHEMA + ASSESSMENT_SCHEMA + REWARD_SCHEMA + CURRICULUM_SCHEMA + POINT_SCHEMA + REMINDER_SCHEMA + LECTURE_SCHEMA)
         seed_rewards(db())
         init_points(db())
         db().commit()
