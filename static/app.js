@@ -91,7 +91,7 @@ function replaceCardPage(doc,url,direction="next",updateHeader=false){
  const scroll=window.scrollY;
  old.replaceWith(next);
  document.body.className=doc.body.className;
- history.replaceState(null,"",url);
+ window.history.replaceState(null,"",url);
  if(updateHeader){
   const bell=doc.querySelector(".header-tools .bell"),existing=document.querySelector(".header-tools .bell");
   if(bell&&existing)existing.replaceWith(bell);
