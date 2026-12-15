@@ -59,6 +59,12 @@ class FlexibleTests(unittest.TestCase):
             self.post(self.owner,f"/learn/decks/{i}/edit",title="Set",category="Custom",published="1")
             self.post(self.student,f"/learn/decks/{i}/practice",filter="all")
             self.post(self.student,f"/learn/practice/{i}/answer",item_id=i,known=1)
+        self.assertNotIn(b"Vocabulary revision",self.student.get("/learn/notifications").data)
+        # Study reminders start on the next local date, not on the study day.
+        with sqlite3.connect(self.path) as con:
+            con.execute("UPDATE studied_decks SET studied_at=studied_at-86400")
+            con.execute("UPDATE card_progress SET reviewed_at=reviewed_at-86400")
+        self.post(self.student,"/learn/review/N5/settings",target=30,reminder="1",reminder_time="00:00")
         self.assertIn(b"Vocabulary revision",self.student.get("/learn/notifications").data)
         self.assertNotIn(b"Notes revision",self.student.get("/learn/notifications").data)
         self.post(self.student,"/learn/review/N5/start")

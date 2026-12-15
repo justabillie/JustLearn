@@ -78,12 +78,17 @@ def register_push(app,db,require):
         if not public_key():raise click.ClickException("Configure Web Push keys on the server first.")
         from pywebpush import WebPushException
         con=db();local=datetime.now(ZONE);day=local.date().isoformat();minute=local.hour*60+local.minute
-        rows=con.execute("""SELECT p.id sid,p.payload,r.id rid,r.lesson_id,r.time FROM push_subscriptions p JOIN users u ON u.id=p.student_id AND u.version=p.user_version
+        rows=con.execute("""SELECT p.id sid,p.student_id,p.payload,r.id rid,r.lesson_id,r.time FROM push_subscriptions p JOIN users u ON u.id=p.student_id AND u.version=p.user_version
           JOIN category_reminders r ON r.student_id=u.id JOIN lessons l ON l.id=r.lesson_id JOIN courses c ON c.id=l.course_id
           JOIN enrollments e ON e.student_id=u.id AND e.course_id=c.id
           WHERE r.weekday=? AND c.published=1 AND NOT EXISTS(SELECT 1 FROM archived_students a WHERE a.user_id=u.id)""",(local.weekday(),)).fetchall()
+        from reminders import learned_categories,due_after_study
+        learned={}
         sent=failed=0
         for r in rows:
+            uid=r["student_id"]
+            if uid not in learned: learned[uid]=learned_categories(con,uid)
+            if not due_after_study(learned[uid],r["lesson_id"],day):continue
             h,m=map(int,r["time"].split(":"))
             if not 0<=minute-h*60-m<15:continue
             # Claim before sending: concurrent schedulers cannot send the same reminder twice.

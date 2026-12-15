@@ -46,3 +46,17 @@ def register_schedule(bp,db,require):
     def delete_reminder(rid):
         db().execute("DELETE FROM category_reminders WHERE id=? AND student_id=?",(rid,g.user["id"]))
         db().commit();return redirect(url_for("learning.index",tab="review"))
+
+def learned_categories(con,uid):
+    # All completed/answered learning types contribute a category-specific local date.
+    return {r[0]:r[1] for r in con.execute("""SELECT lid,MAX(day) FROM (
+      SELECT d.lesson_id lid,date(cp.reviewed_at,'unixepoch','+6 hours','+30 minutes') day
+        FROM card_progress cp JOIN cards ca ON ca.id=cp.card_id JOIN decks d ON d.id=ca.deck_id WHERE cp.student_id=? AND d.published=1
+      UNION ALL SELECT d.lesson_id,date(sd.studied_at,'unixepoch','+6 hours','+30 minutes')
+        FROM studied_decks sd JOIN decks d ON d.id=sd.deck_id WHERE sd.student_id=? AND d.published=1
+      UNION ALL SELECT a.lesson_id,p.day FROM lecture_completions p JOIN lectures a ON a.id=p.lecture_id WHERE p.student_id=? AND a.published=1
+      UNION ALL SELECT x.lesson_id,date(t.submitted,'unixepoch','+6 hours','+30 minutes') FROM attempts t JOIN exam_categories x ON x.exam_id=t.exam_id JOIN exams e ON e.id=t.exam_id WHERE t.student_id=? AND t.submitted IS NOT NULL AND e.published=1
+      UNION ALL SELECT x.lesson_id,date(s.submitted,'unixepoch','+6 hours','+30 minutes') FROM submissions s JOIN assignment_categories x ON x.assignment_id=s.assignment_id JOIN assignments a ON a.id=s.assignment_id WHERE s.student_id=? AND a.published=1
+      ) WHERE day IS NOT NULL GROUP BY lid""",(uid,uid,uid,uid,uid))}
+def due_after_study(learned,lid,day):
+    return lid in learned and learned[lid]<day

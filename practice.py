@@ -250,7 +250,7 @@ def register_practice(bp,db,require,deck):
     def leaderboard():
         rows=rankings(db())
         own=next((r for r in rows if r["id"]==uid()),None)
-        return page("leaderboard",rows=rows,own=own,total=own["points"] if own else 0,streak=own)
+        return page("leaderboard",rows=rows[:10]+([own] if own and own["rank"]>10 else []),ranking_count=len(rows),own=own,total=own["points"] if own else 0,streak=own)
 
     @bp.get("/activity/<int:student_id>")
     @require("owner")
