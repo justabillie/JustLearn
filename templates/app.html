@@ -9,12 +9,12 @@
 <title>JustLearn · 学</title>
 <link rel="icon" href="{{ url_for('static',filename='logo-crisp.svg') }}" type="image/svg+xml">
 <script src="{{ url_for('static',filename='theme.js') }}"></script>
-<link rel="stylesheet" href="{{ url_for('static',filename='style.css',v='polish4') }}">
-<script src="{{ url_for('static',filename='app.js',v='polish4') }}" defer></script>
+<link rel="stylesheet" href="{{ url_for('static',filename='style.css',v='points5') }}">
+<script src="{{ url_for('static',filename='app.js',v='points5') }}" defer></script>
 </head>
 <body class="page-{{ page }}{% if view is defined %} view-{{ view }}{% endif %}{% if g.user %} signed-in role-{{ g.user.role }}{% endif %}">
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{ session.csrf }}">{% endmacro %}
-{% macro glyph(name) %}<svg class="glyph glyph-{{ name }}" viewBox="0 0 24 24" aria-hidden="true"><use href="{{ url_for('static',filename='ui-icons.svg',v='polish4') }}#{{ name }}"></use></svg>{% endmacro %}
+{% macro glyph(name) %}<svg class="glyph glyph-{{ name }}" viewBox="0 0 24 24" aria-hidden="true"><use href="{{ url_for('static',filename='ui-icons.svg',v='points5') }}#{{ name }}"></use></svg>{% endmacro %}
 {% set parent_url=none %}
 {% if g.user %}
   {% if page not in ['student','teacher_home'] %}{% set parent_url=url_for('home') %}{% endif %}
@@ -83,7 +83,7 @@
 <form method="post" action="{{ url_for('regenerate',uid=person.id) }}">{{ csrf() }}<button class="primary">Generate new code</button></form><small>Generating a new code invalidates the previous one. Share privately.</small>{% endif %}</section>
 {% if profile_badges %}<div class="profile-badges">{% for badge in profile_badges %}<span>★ {{ badge }}</span>{% endfor %}</div>{% endif %}
 {% if password_request and password_request.status=='pending' and not archived %}<section class="panel"><h2>Password change requested</h2><div class="actions">{% for decision in ['approve','deny'] %}<form method="post" action="{{ url_for('decide_password',uid=person.id,decision=decision) }}">{{ csrf() }}<button class="{{ 'primary' if decision=='approve' else '' }}">{{ decision|capitalize }}</button></form>{% endfor %}</div></section>{% endif %}
-{% if person.role=='student' %}<div class="stat-grid"><div class="panel"><small>Cards reviewed</small><h2>{{ stats.total }}</h2></div><div class="panel"><small>Lifetime XP</small><h2>{{ xp }}</h2></div></div><a class="list-row panel" href="{{ url_for('learning.activity',student_id=person.id) }}">{{ glyph('review') }}<span class="row-copy"><strong>Learning activity</strong><small>Study and revision history</small></span><span class="chev">›</span></a>{% endif %}
+{% if person.role=='student' %}<div class="stat-grid"><div class="panel"><small>Cards reviewed</small><h2>{{ stats.total }}</h2></div><div class="panel"><small>XP</small><h2>{{ xp }}</h2></div></div><a class="list-row panel" href="{{ url_for('learning.activity',student_id=person.id) }}">{{ glyph('review') }}<span class="row-copy"><strong>Learning activity</strong><small>Study and revision history</small></span><span class="chev">›</span></a>{% endif %}
 <h2>Courses</h2><div class="grouped">{% for c in courses %}<a class="list-row" href="{{ url_for('learning.course_detail',cid=c.id) }}"><span class="level-icon">{{ c.level }}</span><span class="row-copy"><strong>{{ c.title }}</strong><small>{{ 'Published' if c.published else 'Draft' }}</small></span><span class="chev">›</span></a>{% else %}<p class="directory-empty">No courses yet.</p>{% endfor %}</div>
 {% if person.role=='teacher' %}<h2>Students</h2><div class="grouped">{% for p in pupils %}<a class="list-row" href="{{ url_for('person_profile',uid=p.id) }}"><span class="row-copy"><strong>{{ p.name }}</strong><small>{{ p.username or 'Invited' }}</small></span><span class="chev">›</span></a>{% else %}<p class="directory-empty">No students yet.</p>{% endfor %}</div>{% else %}<h2>Test results</h2><div class="grouped">{% for r in results %}<div class="list-row"><span class="row-copy"><strong>{{ r.title }}</strong><small>Attempt {{ r.number }}</small></span><span>{{ 'Awaiting review' if r.passed is none else r.correct_count|string ~ '/' ~ r.total|string }}</span></div>{% else %}<p class="directory-empty">No results yet.</p>{% endfor %}</div><h2>Assignments</h2><div class="grouped">{% for t in tasks %}<div class="list-row"><span class="row-copy"><strong>{{ t.title }}</strong><small>{{ t.feedback }}</small></span><span>{{ t.status|capitalize }}</span></div>{% else %}<p class="directory-empty">No submissions yet.</p>{% endfor %}</div>{% endif %}
 {% elif page=='delete_student' %}
@@ -98,8 +98,8 @@
 <section class="welcome study-hero"><div class="welcome-copy"><small>{{ home_level or 'Japanese' }}</small><h2>{{ next_set.title.split(' · ')[0] if next_set else 'Keep learning' }}</h2>{% if next_set %}<p>{{ next_set.category }}</p>{% endif %}<a class="primary button-link" href="{{ url_for('learning.deck_detail',did=next_set.id) if next_set else url_for('learning.index') }}">{{ 'Continue learning' if next_set else 'Open Learn' }} →</a></div><div class="welcome-avatar" aria-hidden="true"><img class="learning-mascot" src="{{ url_for('static',filename='study-mascot.svg') }}" alt=""></div></section>
 <a class="simple-revision" href="{{ url_for('learning.index',tab='review') }}">{{ glyph('review') }}<span class="row-copy"><strong>Daily review</strong><small>{% if home_review and home_review.completed_at %}Done for today{% elif home_target %}{{ home_done }}/{{ home_target }} cards{% else %}Study a set to begin{% endif %}</small></span><span class="chev">›</span></a>
 {% elif page=='me' %}
-<div class="eyebrow">YOUR SPACE</div><div class="profile-heading"><span class="directory-avatar teacher-avatar" aria-hidden="true">{{ g.user.name[:1]|upper }}</span><div><h1>{{ g.user.name }}</h1><p>@{{ g.user.username }}</p></div></div>
-<section class="panel"><small>Lifetime XP</small><h2>{{ xp }} XP</h2>{% if profile_badges %}<div class="profile-badges">{% for badge in profile_badges %}<span>★ {{ badge }}</span>{% endfor %}</div>{% endif %}</section>
+<div class="eyebrow">YOUR SPACE</div><div class="profile-heading">{% if my_photo %}<img class="directory-avatar uploaded-avatar" src="{{ url_for('profile_photo',uid=g.user.id) }}" alt="Your profile photo">{% else %}<span class="directory-avatar teacher-avatar" aria-hidden="true">{{ g.user.username[:1]|upper }}</span>{% endif %}<div><h1>{{ g.user.name }}</h1><p>@{{ g.user.username }}</p></div></div>
+<details class="panel"><summary>Profile photo</summary><form class="stack" method="post" enctype="multipart/form-data" action="{{ url_for('change_photo') }}">{{ csrf() }}<input type="file" name="photo" accept="image/png,image/jpeg,image/webp" required><button>Upload photo</button></form>{% if my_photo %}<form method="post" action="{{ url_for('change_photo') }}">{{ csrf() }}<button name="remove" value="1">Remove photo</button></form>{% endif %}<small>Your photo and username are visible to other learners.</small></details><section class="panel"><small>XP</small><h2>{{ xp }} XP</h2>{% if profile_badges %}<div class="profile-badges">{% for badge in profile_badges %}<span>★ {{ badge }}</span>{% endfor %}</div>{% endif %}</section>
 {% for s in standings %}<a class="standing-row" href="{{ url_for('learning.leaderboard',level=s.level) }}"><strong>{{ s.level }}</strong><span>{{ s.current }} day streak<small>Best {{ s.best }}</small></span><span>Rank {{ '#' ~ s.rank if s.rank else '—' }}</span><span class="chev">›</span></a>{% endfor %}
 <div class="dashboard-grid">
 <a class="panel quick-card" href="{{ url_for('learning.leaderboard') }}">{{ glyph("trophy") }}<strong>Leaderboard</strong></a>
@@ -109,8 +109,8 @@
 <form method="post" action="{{ url_for('logout') }}">{{ csrf() }}<button>Sign out</button></form>
 {% elif page=='rewards' %}{% include 'rewards.html' %}
 {% elif page=='notifications' %}
-<h1>Notifications</h1><form method="post" action="{{ url_for('learning.read_notifications') }}">{{ csrf() }}<button name="key" value="all">Mark all read</button></form>
-{% for n in notices %}<form class="panel" method="post" action="{{ url_for('learning.read_notifications') }}">{{ csrf() }}<button class="notice-button" name="key" value="{{ n.key }}"><strong>{{ n.title }}</strong><small>{{ n.detail }}{% if n.unread %} · New{% endif %}</small></button></form>{% else %}<p>You're all caught up.</p>{% endfor %}
+<h1>Notifications</h1>{% if notices|selectattr('unread')|list %}<form method="post" action="{{ url_for('learning.read_notifications') }}">{{ csrf() }}<button name="key" value="all">Mark all read</button></form>{% endif %}
+{% for n in notices %}<form class="panel" method="post" action="{{ url_for('learning.read_notifications') }}">{{ csrf() }}<button class="notice-button" name="key" value="{{ n.key }}"><strong>{{ n.title }}</strong><small>{{ n.detail }}{% if n.unread %} · New{% endif %}</small></button></form>{% else %}<section class="study-empty"><img src="{{ url_for('static',filename='review-mascot.svg') }}" alt=""><h2>You're all caught up.</h2><p>New reminders and tasks will appear here.</p><a class="primary button-link" href="{{ url_for('learning.index') }}">Keep learning</a></section>{% endfor %}
 {% elif page=='assessment' %}
 {% include 'assessment.html' %}
 {% elif page=='practice' %}
@@ -132,7 +132,8 @@
 <a href="{{ url_for('learning.index') }}" {% if page=='learning' or (page=='practice' and view in ['session','review']) %}aria-current="page"{% endif %}>{{ glyph("learn") }}{{ 'Courses' if g.user.role=='teacher' else 'Learn' }}</a>
 {% if g.user.role=='student' %}
 <a href="{{ url_for('learning.assessments') }}" {% if page=='assessment' %}aria-current="page"{% endif %}>{{ glyph("tasks") }}Tasks</a>
-<a href="{{ url_for('me') }}" {% if page in ['me','account'] or (page=='practice' and view=='leaderboard') or page=='rewards' %}aria-current="page"{% endif %}>{{ glyph("me") }}Me</a>
+<a href="{{ url_for('learning.leaderboard') }}" {% if (page=='practice' and view=='leaderboard') or page=='rewards' %}aria-current="page"{% endif %}>{{ glyph("trophy") }}Rank</a>
+<a href="{{ url_for('me') }}" {% if page in ['me','account'] %}aria-current="page"{% endif %}>{{ glyph("me") }}Me</a>
 {% else %}
 <a href="{{ url_for('learning.assessments') }}" {% if page=='assessment' %}aria-current="page"{% endif %}>{{ glyph("test") }}Tests</a>
 <a href="{{ url_for('people') }}" {% if page in ['teacher','person_profile','delete_student'] %}aria-current="page"{% endif %}>{{ glyph("people") }}People</a>

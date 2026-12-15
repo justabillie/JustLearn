@@ -212,13 +212,9 @@ def register_rewards(bp,db,require):
         con=db()
         return saved_avatar(con,student),avatar_expiry(con,student)
     def peer(student):
-        row=db().execute("""SELECT id,name FROM users WHERE id=? AND role='student' AND username IS NOT NULL
+        row=db().execute("""SELECT id,username FROM users WHERE id=? AND role='student' AND username IS NOT NULL
           AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=users.id)""",(student,)).fetchone()
         if not row: abort(404)
-        if student!=uid() and not db().execute("""SELECT 1 FROM enrollments a JOIN courses c ON c.id=a.course_id
-          JOIN courses d ON d.level=c.level AND d.published=1 JOIN enrollments b ON b.course_id=d.id
-          WHERE a.student_id=? AND b.student_id=? AND c.published=1""",(uid(),student)).fetchone():
-            abort(403)
         return row
 
     # Old reward URLs remain safe bookmarks. Customization is retired; no purchase or
@@ -266,8 +262,10 @@ def register_rewards(bp,db,require):
             return redirect(url_for("person_profile",uid=student_id))
         student=peer(student_id)
         if student_id==uid(): return redirect(url_for("me"))
-        xp=db().execute("SELECT COALESCE(SUM(amount),0) FROM learning_xp WHERE student_id=?",(student_id,)).fetchone()[0]
-        return page("avatar",student=student,xp=xp,badges=badges_for(db(),student_id))
+        from points import state,rank
+        score=state(db(),student_id)
+        has_photo=bool(db().execute("SELECT 1 FROM profile_photos WHERE user_id=?",(student_id,)).fetchone())
+        return page("avatar",student=student,xp=score["points"],score=score,rank=rank(db(),student_id),has_photo=has_photo,badges=badges_for(db(),student_id))
 
     @bp.post("/avatar/<int:student_id>/greet")
     @require("student")

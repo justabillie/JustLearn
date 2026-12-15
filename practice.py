@@ -50,23 +50,11 @@ def today(): return datetime.now(ZONE).date().isoformat()
 def timestamp(value):
     return datetime.fromtimestamp(value,ZONE).strftime("%d %b %Y, %H:%M") if value else "—"
 
+from points import state as point_state, rankings, rank
 def streak_stats(con,student,level):
-    dates=[r[0].split(":")[-1] for r in con.execute("SELECT source_id FROM learning_xp WHERE student_id=? AND level=? AND source='daily_revision'",(student,level))]
-    days=sorted(set(datetime.fromisoformat(d).date() for d in dates))
-    best=run=0;prev=None
-    for day in days:
-        run=run+1 if prev and day-prev==timedelta(days=1) else 1
-        best=max(best,run);prev=day
-    current=run if prev and (datetime.now(ZONE).date()-prev).days in (0,1) else 0
-    return dict(current=current,best=best,days=len(days))
-
+    return point_state(con,student)
 def rank_for(con,student,level):
-    rows=con.execute("""SELECT u.id,COALESCE(SUM(x.amount),0) xp FROM users u
-      LEFT JOIN learning_xp x ON x.student_id=u.id AND x.level=?
-      WHERE u.role='student' AND u.username IS NOT NULL AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id)
-      AND EXISTS(SELECT 1 FROM enrollments e JOIN courses c ON c.id=e.course_id WHERE e.student_id=u.id AND c.level=? AND c.published=1)
-      GROUP BY u.id ORDER BY xp DESC,u.id""",(level,level)).fetchall() if level else []
-    return next((n for n,r in enumerate(rows,1) if r[0]==student),None)
+    return rank(con,student)
 
 def register_practice(bp,db,require,deck):
     def page(view,**kw):
@@ -257,15 +245,9 @@ def register_practice(bp,db,require,deck):
     @bp.get("/leaderboard")
     @require("student")
     def leaderboard():
-        available=levels();level=request.args.get("level") or (available[0] if available else None)
-        if level: check_level(level)
-        rows=db().execute("""SELECT u.id,u.name,u.username,COALESCE(SUM(x.amount),0) xp FROM users u
-          LEFT JOIN learning_xp x ON x.student_id=u.id AND x.level=?
-          WHERE u.role='student' AND u.username IS NOT NULL AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id)
-          AND EXISTS(SELECT 1 FROM enrollments e JOIN courses c ON c.id=e.course_id WHERE e.student_id=u.id AND c.level=? AND c.published=1)
-          GROUP BY u.id ORDER BY xp DESC,u.id""",(level,level)).fetchall() if level else []
-        total=db().execute("SELECT COALESCE(SUM(amount),0) FROM learning_xp WHERE student_id=?",(uid(),)).fetchone()[0]
-        return page("leaderboard",rows=rows,levels=available,level=level,total=total,streak=streak(uid(),level) if level else None)
+        rows=rankings(db())
+        own=next((r for r in rows if r["id"]==uid()),None)
+        return page("leaderboard",rows=rows,own=own,total=own["points"] if own else 0,streak=own)
 
     @bp.get("/activity/<int:student_id>")
     @require("teacher")

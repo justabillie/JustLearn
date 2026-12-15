@@ -13,6 +13,7 @@ from practice import SCHEMA as PRACTICE_SCHEMA
 from assessment import SCHEMA as ASSESSMENT_SCHEMA
 from rewards import SCHEMA as REWARD_SCHEMA, seed as seed_rewards, badges_for
 from notices import build_notices
+from points import SCHEMA as POINT_SCHEMA, initialize as init_points, state as point_state
 from curriculum import SCHEMA as CURRICULUM_SCHEMA, load_payload, import_curriculum, remove_test_lessons
 
 import click
@@ -78,7 +79,8 @@ def create_app(config=None):
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.getenv("JUSTLEARN_SECURE_COOKIE") == "1",
-        PERMANENT_SESSION_LIFETIME=timedelta(days=7),
+        PERMANENT_SESSION_LIFETIME=timedelta(days=365),
+        SESSION_REFRESH_EACH_REQUEST=True,
         MAX_CONTENT_LENGTH=5 * 1024 * 1024,
     )
     if config:
@@ -100,8 +102,9 @@ def create_app(config=None):
             g.db.close()
 
     def init_db():
-        db().executescript(SCHEMA + LEARNING_SCHEMA + PRACTICE_SCHEMA + ASSESSMENT_SCHEMA + REWARD_SCHEMA + CURRICULUM_SCHEMA)
+        db().executescript(SCHEMA + LEARNING_SCHEMA + PRACTICE_SCHEMA + ASSESSMENT_SCHEMA + REWARD_SCHEMA + CURRICULUM_SCHEMA + POINT_SCHEMA)
         seed_rewards(db())
+        init_points(db())
         db().commit()
 
     def audit(action, target=None, actor=None):
@@ -230,13 +233,8 @@ def create_app(config=None):
         done=0
         if rev:
             target,done=con.execute("SELECT COUNT(*),COALESCE(SUM(answer IN (0,1)),0) FROM practice_items WHERE session_id=?",(rev["id"],)).fetchone()
-        earned=con.execute("SELECT COALESCE(SUM(amount),0) FROM learning_xp WHERE student_id=?",(uid,)).fetchone()[0]
-        days={r[0].split(":")[-1] for r in con.execute("SELECT source_id FROM learning_xp WHERE student_id=? AND level=? AND source='daily_revision'",(uid,level))}
-        day=date.fromisoformat(today())
-        if day.isoformat() not in days: day-=timedelta(days=1)
-        streak=0
-        while day.isoformat() in days:
-            streak+=1;day-=timedelta(days=1)
+        earned=point_state(con,uid)["points"]
+        streak=point_state(con,uid)["current"]
         from curriculum import unlocked_sql
         next_set=con.execute(f"""SELECT d.id,d.title,d.category,l.id lesson_id FROM decks d JOIN lessons l ON l.id=d.lesson_id
             JOIN courses c ON c.id=l.course_id JOIN enrollments e ON e.course_id=c.id
@@ -263,7 +261,7 @@ def create_app(config=None):
             results=con.execute("""SELECT a.number,a.correct_count,a.total,a.passed,e.title FROM attempts a JOIN exams e ON e.id=a.exam_id WHERE a.student_id=? AND a.submitted IS NOT NULL ORDER BY a.started DESC LIMIT 20""",(uid,)).fetchall()
             tasks=con.execute("""SELECT s.status,s.feedback,a.title FROM submissions s JOIN assignments a ON a.id=s.assignment_id WHERE s.student_id=? ORDER BY s.submitted DESC LIMIT 20""",(uid,)).fetchall()
             stats=con.execute("SELECT COUNT(*) total,COALESCE(SUM(known),0) known FROM card_progress WHERE student_id=?",(uid,)).fetchone()
-            xp=con.execute("SELECT COALESCE(SUM(amount),0) FROM learning_xp WHERE student_id=?",(uid,)).fetchone()[0]
+            xp=point_state(con,uid)["points"]
             pupils=[]
         else:
             courses=con.execute("SELECT * FROM courses WHERE teacher_id=? ORDER BY level DESC,id",(uid,)).fetchall()
@@ -276,11 +274,46 @@ def create_app(config=None):
     @require("student")
     def me():
         con=db();uid=g.user["id"]
-        xp=con.execute("SELECT COALESCE(SUM(amount),0) FROM learning_xp WHERE student_id=?",(uid,)).fetchone()[0]
+        xp=point_state(con,uid)["points"]
         from practice import streak_stats,rank_for
         levels=[r[0] for r in con.execute("SELECT DISTINCT c.level FROM courses c JOIN enrollments e ON e.course_id=c.id WHERE e.student_id=? AND c.published=1 ORDER BY c.level DESC",(uid,))]
-        standings=[dict(level=l,rank=rank_for(con,uid,l),**streak_stats(con,uid,l)) for l in levels]
+        standings=[dict(level="Overall",rank=rank_for(con,uid,None),**point_state(con,uid))]
         return render_template("app.html",page="me",xp=xp,standings=standings,profile_badges=badges_for(con,uid))
+
+    @app.post("/me/photo")
+    @require("student")
+    def change_photo():
+        import io
+        from PIL import Image,ImageOps
+        con=db()
+        if request.form.get("remove")=="1":
+            con.execute("DELETE FROM profile_photos WHERE user_id=?",(g.user["id"],))
+        else:
+            upload=request.files.get("photo")
+            try:
+                if not upload: raise ValueError()
+                data=upload.stream.read(2*1024*1024+1)
+                if len(data)>2*1024*1024: raise ValueError()
+                with Image.open(io.BytesIO(data)) as im:
+                    if im.format not in ("PNG","JPEG","WEBP") or im.width*im.height>16_000_000: raise ValueError()
+                    im=ImageOps.fit(ImageOps.exif_transpose(im).convert("RGB"),(320,320))
+                    out=io.BytesIO();im.save(out,format="JPEG",quality=85)
+                con.execute("INSERT INTO profile_photos VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET image=excluded.image",(g.user["id"],out.getvalue()))
+            except (ValueError,OSError,Image.DecompressionBombError):
+                flash("Choose a PNG, JPEG or WebP under 2 MB.")
+                return redirect(url_for("me"))
+        con.commit()
+        return redirect(url_for("me"))
+
+    @app.get("/profile-photo/<int:uid>")
+    @require()
+    def profile_photo(uid):
+        from flask import send_file
+        import io
+        row=db().execute("""SELECT p.image FROM profile_photos p JOIN users u ON u.id=p.user_id
+            WHERE u.id=? AND u.role='student' AND u.username IS NOT NULL AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id)""",(uid,)).fetchone()
+        if not row: abort(404)
+        return send_file(io.BytesIO(row[0]),mimetype="image/jpeg")
 
     @app.context_processor
     def navigation_context():
@@ -289,7 +322,7 @@ def create_app(config=None):
         if theme not in ("light","dark","system"): theme="light"
         if user and user["role"]=="student":
             notices=build_notices(db(),user["id"])
-            return {"unread_count":sum(n["unread"] for n in notices),"initial_theme":theme}
+            return {"unread_count":sum(n["unread"] for n in notices),"initial_theme":theme,"my_photo":bool(db().execute("SELECT 1 FROM profile_photos WHERE user_id=?",(user["id"],)).fetchone())}
         return {"unread_count":0,"initial_theme":theme}
 
     @app.get("/service-worker.js")

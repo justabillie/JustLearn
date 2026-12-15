@@ -83,7 +83,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 expect(page.locator(".back-control")).to_have_attribute("href",parent)
                 shot("nav-"+re.sub(r"[^a-z0-9]+","-",path))
             go("/learn/")
-            expect(page.locator(".dock a")).to_have_count(4)
+            expect(page.locator(".dock a")).to_have_count(5)
             page.get_by_role("link",name="Review",exact=True).click()
             expect(page.locator(".learn-tabs a[aria-current=page]")).to_have_text("Review")
             expect(page.locator(".dock a[aria-current=page]")).to_have_text("Learn")
