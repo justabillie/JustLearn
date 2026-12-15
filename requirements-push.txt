@@ -1,0 +1,2 @@
+-r requirements.txt
+pywebpush>=2.4,<3

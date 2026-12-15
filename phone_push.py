@@ -16,7 +16,8 @@ CREATE TABLE IF NOT EXISTS push_deliveries(
 """
 ZONE=ZoneInfo("Asia/Yangon")
 def public_key():
-    return os.getenv("JUSTLEARN_PUSH_PUBLIC","") if os.getenv("JUSTLEARN_PUSH_PRIVATE") and os.getenv("JUSTLEARN_PUSH_SUBJECT") else ""
+    from importlib.util import find_spec
+    return os.getenv("JUSTLEARN_PUSH_PUBLIC","") if find_spec("pywebpush") and os.getenv("JUSTLEARN_PUSH_PRIVATE") and os.getenv("JUSTLEARN_PUSH_SUBJECT") else ""
 def valid_subscription(raw):
     try:
         data=json.loads(raw)
