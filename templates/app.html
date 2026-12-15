@@ -9,12 +9,12 @@
 <title>JustLearn · 学</title>
 <link rel="icon" href="{{ url_for('static',filename='logo-crisp.svg') }}" type="image/svg+xml">
 <script src="{{ url_for('static',filename='theme.js') }}"></script>
-<link rel="stylesheet" href="{{ url_for('static',filename='style.css',v='nav-vocab12') }}">
-<script src="{{ url_for('static',filename='app.js',v='nav-vocab12') }}" defer></script>
+<link rel="stylesheet" href="{{ url_for('static',filename='style.css',v='photo-fix13') }}">
+<script src="{{ url_for('static',filename='app.js',v='photo-fix13') }}" defer></script>
 </head>
 <body class="page-{{ page }}{% if view is defined %} view-{{ view }}{% endif %}{% if g.user %} signed-in role-{{ g.user.role }}{% endif %}">
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{ session.csrf }}">{% endmacro %}
-{% macro glyph(name) %}<svg class="glyph glyph-{{ name }}" viewBox="0 0 24 24" aria-hidden="true"><use href="{{ url_for('static',filename='ui-icons.svg',v='nav-vocab12') }}#{{ name }}"></use></svg>{% endmacro %}
+{% macro glyph(name) %}<svg class="glyph glyph-{{ name }}" viewBox="0 0 24 24" aria-hidden="true"><use href="{{ url_for('static',filename='ui-icons.svg',v='photo-fix13') }}#{{ name }}"></use></svg>{% endmacro %}
 {% set parent_url=none %}
 {% if g.user %}
   {% if page=='person_profile' %}{% set parent_url=url_for('people') %}

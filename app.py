@@ -176,7 +176,7 @@ def create_app(config=None):
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
-        response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
         if app.config["SESSION_COOKIE_SECURE"]:
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
         return response
@@ -328,7 +328,9 @@ def create_app(config=None):
         row=db().execute("""SELECT p.image FROM profile_photos p JOIN users u ON u.id=p.user_id
             WHERE u.id=? AND u.role='student' AND u.username IS NOT NULL AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id)""",(uid,)).fetchone()
         if not row: abort(404)
-        return send_file(io.BytesIO(row[0]),mimetype="image/jpeg")
+        response=send_file(io.BytesIO(row[0]),mimetype="image/jpeg")
+        response.headers["Cache-Control"]="private, no-store"
+        return response
 
     @app.context_processor
     def navigation_context():

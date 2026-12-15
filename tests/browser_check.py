@@ -63,6 +63,23 @@ with tempfile.TemporaryDirectory() as tmp:
             expect(page.get_by_text("Lesson 1 quiz",exact=True)).to_be_visible()
             expect(page.get_by_text("Writing practice",exact=True)).to_be_visible()
             shot("02-student-home-light",True)
+            go("/me")
+            page.locator("#choose-profile-photo").click()
+            sample=Path(tmp)/"photo.png"
+            Image.new("RGB",(480,320),(36,120,190)).save(sample)
+            page.locator("#profile-photo-file").set_input_files(str(sample))
+            expect(page.locator("#photo-canvas")).to_be_visible()
+            expect(page.locator("#apply-photo")).to_be_visible()
+            expect(page.locator("#photo-status")).to_have_text("")
+            page.locator("#rotate-right").click()
+            page.locator("#zoom-in").click()
+            shot("17-photo-crop")
+            page.locator("#apply-photo").click()
+            expect(page.locator(".photo-avatar img")).to_be_visible()
+            assert page.locator(".photo-avatar img").evaluate("img=>img.complete && img.naturalWidth===320")
+            with sqlite3.connect(db) as con:
+                assert con.execute("SELECT length(image) FROM profile_photos WHERE user_id=2").fetchone()[0]>0
+            go("/")
             # Verify saved light theme even when OS prefers dark and a new tab is opened.
             page.evaluate("localStorage.setItem('jl-theme','light')")
             page.emulate_media(color_scheme="dark")
