@@ -26,7 +26,7 @@ class RewardTests(unittest.TestCase):
             data=self.student.get(path).data
             self.assertNotIn(b'chibi.js',data)
             self.assertNotIn(b'data-equipped',data)
-        self.assertIn(b'1000 XP',self.student.get("/me").data)
+        self.assertIn(b'<strong>1000</strong><small>XP</small>',self.student.get("/me").data)
         self.assertIn(b'1000',self.student.get("/").data)
         with sqlite3.connect(self.path) as c:
             self.assertEqual(c.execute("SELECT SUM(amount) FROM learning_xp").fetchone()[0],1000)
