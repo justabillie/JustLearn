@@ -243,3 +243,13 @@ canvas.addEventListener("wheel",e=>{e.preventDefault();magnify(Math.exp(-e.delta
 $("apply-photo").onclick=()=>{if(!img)return;const b=$("apply-photo");b.disabled=true;canvas.toBlob(async blob=>{try{if(!blob)throw Error();const form=$("photo-form"),data=new FormData();data.set("csrf",form.elements.csrf.value);data.set("photo",blob,"profile.jpg");const r=await fetch(form.action,{method:"POST",body:data,credentials:"same-origin"});if(!r.ok||!r.redirected)throw Error();location.assign(r.url)}catch{status.textContent="Could not save photo.";b.disabled=false}}, "image/jpeg",.9)};
 d.addEventListener("close",()=>{points.clear();img=null;stage.hidden=tools.hidden=$("apply-photo").hidden=true;status.textContent="";if(source){URL.revokeObjectURL(source);source=null}file.value=""});
 })();
+
+/* Feedback for normal page navigation, without blocking native links or forms. */
+document.addEventListener("click",event=>{
+ const link=event.target.closest?.("a[href]");
+ if(!link||event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||link.target&&link.target!=="_self"||link.hasAttribute("download"))return;
+ const url=new URL(link.href,location.href);
+ if(url.origin!==location.origin||url.pathname===location.pathname&&url.search===location.search)return;
+ document.documentElement.classList.add("jl-navigating");
+});
+window.addEventListener("pageshow",()=>document.documentElement.classList.remove("jl-navigating"));
