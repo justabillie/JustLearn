@@ -51,8 +51,18 @@ def state(con,student,asof=None):
     return calculate(days,earned,starts,asof)
 def rankings(con):
     rows=[]
-    for r in con.execute("""SELECT u.id,u.username,EXISTS(SELECT 1 FROM profile_photos p WHERE p.user_id=u.id) has_photo FROM users u WHERE u.role='student' AND u.username IS NOT NULL AND NOT EXISTS(SELECT 1 FROM archived_students a WHERE a.user_id=u.id)"""):
-        rows.append(dict(r,**state(con,r["id"])))
+    users=con.execute("""SELECT u.id,u.username,EXISTS(SELECT 1 FROM profile_photos p WHERE p.user_id=u.id) has_photo FROM users u WHERE u.role='student' AND u.username IS NOT NULL AND NOT EXISTS(SELECT 1 FROM archived_students a WHERE a.user_id=u.id)""").fetchall()
+    if not users:return rows
+    ids={u["id"] for u in users}
+    starts=date.fromisoformat(con.execute("SELECT starts FROM point_policy WHERE id=1").fetchone()[0])
+    days={i:[] for i in ids};earned={i:{} for i in ids}
+    for r in con.execute("SELECT student_id,day FROM study_days"):
+        if r[0] in ids:days[r[0]].append(date.fromisoformat(r[1]))
+    for r in con.execute("""SELECT student_id,date(earned_at,'unixepoch','+6 hours','+30 minutes'),SUM(amount) FROM learning_xp GROUP BY 1,2"""):
+        if r[0] in ids:earned[r[0]][date.fromisoformat(r[1])]=r[2]
+    asof=today()
+    for r in users:
+        rows.append(dict(r,**calculate(days[r["id"]],earned[r["id"]],starts,asof)))
     rows.sort(key=lambda r:(-r["points"],r["id"]))
     for n,r in enumerate(rows,1): r["rank"]=n
     return rows

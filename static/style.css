@@ -88,3 +88,19 @@ select[hidden],.select-menu[hidden]{display:none!important}.themed-select{positi
 
 /* Root destinations have no Back; child headings use one compact circular parent link. */
 .page-title{display:flex;align-items:center;gap:9px;min-width:0;flex:1;margin:4px 0 8px}.page-title h1,.signed-in .page-title h1{margin:0;min-width:0;overflow-wrap:anywhere;line-height:1.2}.page-title .page-back{display:inline-flex;align-items:center;justify-content:center;flex:0 0 44px;width:44px;height:44px;min-width:44px;min-height:44px;margin:0;padding:0;border:1px solid var(--line);border-radius:50%;background:var(--surface);box-shadow:none;color:var(--blue)}.page-title .page-back svg{width:22px;height:22px}.section-heading .page-title,.practice-heading .page-title{margin:0}.section-heading>.overflow-menu,.section-heading>.path-count,.practice-heading>small{flex-shrink:0}.person-detail .page-title{margin:0 0 4px}.person-detail .row-copy{min-width:0}.page-person_profile .person-detail{gap:10px}.page-person_profile .person-detail .teacher-avatar{width:60px;height:60px;flex-basis:60px}@media(max-width:380px){.page-title{gap:7px}.page-title h1,.signed-in .page-title h1{font-size:clamp(19px,5.5vw,24px)}.practice-heading{gap:5px}.practice-heading small{font-size:11px}.page-person_profile .person-detail .teacher-avatar{width:44px;height:44px;flex-basis:44px}.page-person_profile .person-detail .row-copy h1{font-size:19px}}
+
+/* Cross-document transitions keep normal navigation and all form semantics.
+   Unsupported browsers get a short entrance animation instead. */
+@view-transition{navigation:auto}
+::view-transition-old(root){animation:jl-page-out 120ms ease-in both}
+::view-transition-new(root){animation:jl-page-in 200ms ease-out both}
+@keyframes jl-page-out{to{opacity:.5;transform:translateY(-3px)}}
+@keyframes jl-page-in{from{opacity:.65;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+@supports not (view-transition-name:root){.signed-in main{animation:jl-page-in 200ms ease-out both}}
+.card-stage[aria-busy=true] .card-nav{opacity:.62;cursor:progress}
+.card-stage[aria-busy=true] .flashcard-deck{opacity:.85;transition:opacity 120ms ease}
+.view-deck #card-front .card-text{font-size:clamp(29px,9vw,48px)}
+.view-deck #card-back .card-text{font-size:clamp(17px,5vw,25px)}
+.page-person_profile .person-detail{margin-top:4px}
+.page-person_profile .person-detail .uploaded-avatar{width:60px;height:60px;flex:0 0 60px}
+@media(prefers-reduced-motion:reduce){::view-transition-old(root),::view-transition-new(root){animation:none!important}.signed-in main{animation:none!important}}

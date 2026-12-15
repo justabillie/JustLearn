@@ -51,20 +51,97 @@ function initForms(scope=document){
  }
 }
 let practiceBusy=false;
+const cardCache=new Map();
+let cardPrefetchTimer=0;
+function clearCardCache(){
+ clearTimeout(cardPrefetchTimer);
+ for(const entry of cardCache.values())entry.controller.abort();
+ cardCache.clear();
+}
+function cardDocument(url,entry){
+ return fetch(url,{credentials:"same-origin",cache:"no-store",signal:entry.controller.signal,headers:{"Accept":"text/html","X-JustLearn-Card":"1"}}).then(async r=>{
+  if(!r.ok||new URL(r.url).origin!==location.origin)throw Error("Card unavailable");
+  return {doc:new DOMParser().parseFromString(await r.text(),"text/html"),url:r.url};
+ });
+}
+function cachedCard(url){
+ const old=cardCache.get(url);
+ if(old&&Date.now()-old.at<12000)return old;
+ old?.controller.abort();
+ const entry={at:Date.now(),controller:new AbortController()};
+ entry.promise=cardDocument(url,entry);entry.promise.catch(()=>{if(cardCache.get(url)===entry)cardCache.delete(url)});
+ cardCache.set(url,entry);return entry;
+}
+function prefetchCards(){
+ clearTimeout(cardPrefetchTimer);
+ cardPrefetchTimer=setTimeout(()=>{
+  if(practiceBusy||document.hidden)return;
+  const urls=[...document.querySelectorAll("a.card-nav")].map(a=>a.href);
+  for(const [url,e] of cardCache)if(!urls.includes(url)){e.controller.abort();cardCache.delete(url)}
+  for(const url of urls)cachedCard(url);
+ },100);
+}
+function replaceCardPage(doc,url,direction="next",updateHeader=false){
+ const student=document.body.classList.contains("view-session");
+ const selector=student?"main":"[data-card-browser]";
+ const next=doc.querySelector(selector),old=document.querySelector(selector);
+ if(!next||!old||!doc.body.classList.contains(student?"view-session":"view-deck"))return false;
+ // Preserve teacher editors and page scroll; the student's progress, toolbar
+ // and rating controls are refreshed from the authoritative server response.
+ const scroll=window.scrollY;
+ old.replaceWith(next);
+ document.body.className=doc.body.className;
+ history.replaceState(null,"",url);
+ if(updateHeader){
+  const bell=doc.querySelector(".header-tools .bell"),existing=document.querySelector(".header-tools .bell");
+  if(bell&&existing)existing.replaceWith(bell);
+ }
+ if(!reduced){
+  const stage=next.querySelector(".flashcard-deck")||next;
+  stage.animate([{opacity:.45,transform:"translateX("+(direction==="prev"?-12:12)+"px)"},{opacity:1,transform:"translateX(0)"}],{duration:190,easing:"ease-out"});
+ }
+ initForms(next);initFlashcard();initAutoSubmit(next);themeSelects(next);
+ window.scrollTo({top:scroll,behavior:"instant"});
+ return true;
+}
+async function navigateCard(link){
+ if(practiceBusy)return;
+ practiceBusy=true;
+ const entry=cachedCard(link.href),direction=link.classList.contains("prev")?"prev":"next";
+ link.setAttribute("aria-busy","true");document.querySelector(".card-stage")?.setAttribute("aria-busy","true");
+ try{
+  const result=await entry.promise;
+  if(!replaceCardPage(result.doc,result.url,direction)){
+   location.assign(result.url);return;
+  }
+  clearCardCache();
+ }catch{
+  clearCardCache();
+  link.removeAttribute("aria-busy");
+  document.querySelector(".card-stage")?.removeAttribute("aria-busy");
+  const hint=document.querySelector(".card-hint");if(hint)hint.textContent="Connection interrupted. Tap the arrow to retry.";
+ }finally{practiceBusy=false;prefetchCards()}
+}
+document.addEventListener("click",e=>{
+ const a=e.target.closest?.("a.card-nav");
+ if(!a||e.defaultPrevented||e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
+ e.preventDefault();navigateCard(a);
+});
+window.addEventListener("pagehide",clearCardCache);
+document.addEventListener("visibilitychange",()=>{if(document.hidden)clearCardCache();else prefetchCards()});
 async function practiceSubmit(form,submitter){
- if(practiceBusy)return;practiceBusy=true;const card=document.getElementById("practice-card"),data=new FormData(form);
+ if(practiceBusy)return;practiceBusy=true;clearCardCache();const card=document.getElementById("practice-card"),data=new FormData(form);
  if(submitter?.name)data.set(submitter.name,submitter.value);
  const known=data.get("known");
- if(card&&known!==null){card.classList.remove("dragging");card.dataset.swipe=known==="1"?"yes":"no";card.classList.add(known==="1"?"fly-right":"fly-left");if(!reduced)await new Promise(r=>setTimeout(r,200))}
+ if(card&&known!==null){card.classList.remove("dragging");card.dataset.swipe=known==="1"?"yes":"no";card.classList.add(known==="1"?"fly-right":"fly-left")}
  try{
  const r=await fetch(form.action||location.href,{method:"POST",body:data,credentials:"same-origin",headers:{"Accept":"text/html"}});
  if(!r.ok){location.assign(r.url||location.href);return}
  const doc=new DOMParser().parseFromString(await r.text(),"text/html"),next=doc.querySelector("main");
  if(!next||!doc.body.classList.contains("view-session")){location.assign(r.url||location.href);return}
- document.querySelector("main").replaceWith(next);document.body.className=doc.body.className;window.history.replaceState(null,"",r.url);
- initForms(next);initFlashcard();initAutoSubmit(next);themeSelects(next);window.scrollTo({top:0,behavior:"instant"});
+ if(!replaceCardPage(doc,r.url,"next",true)){location.assign(r.url);return}
  }catch{card?.classList.remove("fly-left","fly-right");alert("Connection interrupted. Your saved answers are safe; refresh to resume.")}
- finally{practiceBusy=false}
+ finally{practiceBusy=false;prefetchCards()}
 }
 function initFlashcard(){
  const card=document.getElementById("practice-card");if(!card)return;
@@ -72,14 +149,15 @@ function initFlashcard(){
  const flip=()=>{const on=card.classList.toggle("flipped");card.setAttribute("aria-pressed",String(on));document.getElementById("card-front")?.setAttribute("aria-hidden",String(on));document.getElementById("card-back")?.setAttribute("aria-hidden",String(!on))};
  const reset=()=>{card.classList.remove("dragging");card.style.setProperty("--drag-x","0px");card.style.setProperty("--drag-rot","0deg");delete card.dataset.swipe};
  card.addEventListener("click",()=>{if(!ignore&&!practiceBusy)flip();ignore=false});
- card.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();flip()}else if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();const link=document.querySelector(e.key==="ArrowRight"?"a.card-nav.next":"a.card-nav.prev");if(link)location.assign(link.href)}});
+ card.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();flip()}else if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();const link=document.querySelector(e.key==="ArrowRight"?"a.card-nav.next":"a.card-nav.prev");if(link)navigateCard(link)}});
  card.addEventListener("pointerdown",e=>{if(practiceBusy||!document.getElementById("rate-form"))return;x=e.clientX;y=e.clientY;drag=true;ignore=false;card.setPointerCapture(e.pointerId);card.classList.add("dragging")});
  card.addEventListener("pointermove",e=>{if(!drag)return;const dx=e.clientX-x,dy=e.clientY-y;if(Math.abs(dx)>Math.abs(dy)*1.2){card.style.setProperty("--drag-x",dx+"px");card.style.setProperty("--drag-rot",Math.max(-16,Math.min(16,dx/12))+"deg");if(Math.abs(dx)>35)card.dataset.swipe=dx>0?"yes":"no";else delete card.dataset.swipe}});
  card.addEventListener("pointerup",e=>{if(!drag)return;drag=false;const dx=e.clientX-x,dy=e.clientY-y;if(Math.abs(dx)>65&&Math.abs(dx)>Math.abs(dy)*1.5){ignore=true;document.getElementById("rate-form").requestSubmit(document.getElementById(dx>0?"known":"not-known"))}else{ignore=Math.abs(dx)>12;reset()}});
  card.addEventListener("pointercancel",()=>{drag=false;reset()});
  const shuffle=card.closest("main").querySelector('form[action$="/shuffle"]');if(shuffle)shuffle.dataset.practice="1";
+ const filter=card.closest("main").querySelector(".card-filter");if(filter)filter.dataset.practice="1";
 }
-initForms();initFlashcard();
+initForms();initFlashcard();prefetchCards();
 function initAutoSubmit(scope=document){scope.querySelectorAll("[data-auto-submit]").forEach(e=>e.addEventListener("change",()=>e.form.requestSubmit()))}
 initAutoSubmit();
 const clock=document.getElementById("exam-clock");if(clock){const end=Number(clock.dataset.deadline),start=Number(clock.dataset.serverNow),base=performance.now();let expired=false;function tick(){const left=Math.max(0,Math.ceil(end-start-(performance.now()-base)/1000));clock.textContent="Time left: "+Math.floor(left/60)+":"+String(left%60).padStart(2,"0");if(left===0&&!expired){expired=true;document.getElementById("exam-form").requestSubmit()}}tick();setInterval(tick,250)}

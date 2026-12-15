@@ -197,9 +197,14 @@ def register_practice(bp,db,require,deck):
     @bp.get("/practice/<int:sid>")
     @require("student")
     def session_detail(sid):
-        con=db();con.execute("BEGIN IMMEDIATE");s=owned_session(sid)
-        finish_if_ready(s)
-        s=owned_session(sid);items=session_items(s,False)
+        con=db();s=owned_session(sid)
+        items=session_items(s,False)
+        # Browsing an active card needs no global writer lock. Recheck under
+        # the lock only when the session actually needs finalization.
+        if not s["completed_at"] and not any(i["answer"] is None for i in items):
+            con.execute("BEGIN IMMEDIATE")
+            s=owned_session(sid);finish_if_ready(s)
+            s=owned_session(sid);items=session_items(s,False)
         requested=request.args.get("item",type=int)
         current=next((i for i in items if i["id"]==requested),None) if requested else None
         if current is None:

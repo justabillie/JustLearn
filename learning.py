@@ -259,14 +259,18 @@ def register_learning(app, db, require):
     @require()
     def lesson_detail(lid):
         l,c=lesson(lid)
-        rows=db().execute("""SELECT d.*,(SELECT COUNT(*) FROM cards WHERE deck_id=d.id) AS card_count
-            FROM decks d LEFT JOIN deck_sequence s ON s.deck_id=d.id WHERE d.lesson_id=? AND (?=1 OR d.published=1) ORDER BY COALESCE(s.position,2147483647),d.id""",
-            (lid,int(g.user["role"]=="teacher"))).fetchall()
+        teacher=g.user["role"]=="teacher"
+        student=g.user["id"]
+        rows=db().execute(f"""SELECT d.*,s.position AS sequence,
+            (SELECT COUNT(*) FROM cards WHERE deck_id=d.id) AS card_count,
+            CASE WHEN ?=1 THEN 0 WHEN {unlocked_sql("d.id","?")} THEN 0 ELSE 1 END AS locked,
+            CASE WHEN ?=1 THEN 0 WHEN EXISTS(SELECT 1 FROM studied_decks sd WHERE sd.deck_id=d.id AND sd.student_id=?) THEN 1 ELSE 0 END AS complete
+            FROM decks d LEFT JOIN deck_sequence s ON s.deck_id=d.id
+            WHERE d.lesson_id=? AND (?=1 OR d.published=1) ORDER BY COALESCE(s.position,2147483647),d.id""",
+            (int(teacher),student,int(teacher),student,lid,int(teacher))).fetchall()
         rule=db().execute("SELECT * FROM category_rules WHERE lesson_id=?",(lid,)).fetchone()
         kind=rule["kind"] if rule else "flashcards"
-        teacher=g.user["role"]=="teacher"
-        sequence={r["deck_id"]:r["position"] for r in db().execute("SELECT deck_id,position FROM deck_sequence WHERE lesson_id=?",(lid,))}
-        decks=[dict(r,sequence=sequence.get(r["id"]),locked=not teacher and not is_unlocked(db(),r["id"],g.user["id"]),complete=not teacher and bool(db().execute("SELECT 1 FROM studied_decks WHERE student_id=? AND deck_id=?",(g.user["id"],r["id"])).fetchone())) for r in rows]
+        decks=[dict(r,locked=bool(r["locked"]),complete=bool(r["complete"])) for r in rows]
         if not teacher:
             reviewed=dict(db().execute("""SELECT ca.deck_id,COUNT(*) FROM cards ca JOIN card_progress cp ON cp.card_id=ca.id
                  JOIN decks d ON d.id=ca.deck_id WHERE d.lesson_id=? AND cp.student_id=? GROUP BY ca.deck_id""",(lid,g.user["id"])).fetchall())

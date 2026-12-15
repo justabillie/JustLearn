@@ -258,8 +258,8 @@ def create_app(config=None):
         done=0
         if rev:
             target,done=con.execute("SELECT COUNT(*),COALESCE(SUM(answer IN (0,1)),0) FROM practice_items WHERE session_id=?",(rev["id"],)).fetchone()
-        earned=point_state(con,uid)["points"]
-        streak=point_state(con,uid)["current"]
+        state=point_state(con,uid)
+        earned=state["points"];streak=state["current"]
         from curriculum import unlocked_sql
         next_set=con.execute(f"""SELECT d.id,d.title,d.category,l.id lesson_id FROM decks d JOIN lessons l ON l.id=d.lesson_id
             JOIN courses c ON c.id=l.course_id JOIN enrollments e ON e.course_id=c.id
@@ -267,7 +267,8 @@ def create_app(config=None):
             WHERE e.student_id=? AND c.level=? AND c.published=1 AND d.published=1
             AND NOT EXISTS(SELECT 1 FROM studied_decks sd WHERE sd.student_id=e.student_id AND sd.deck_id=d.id)
             AND {unlocked_sql("d.id","e.student_id")} ORDER BY l.position,COALESCE(seq.position,d.id),d.id LIMIT 1""",(uid,level)).fetchone()
-        return render_template("app.html",page="student",home_rank=rank_for(con,uid,level),next_set=next_set,notices=build_notices(con,uid),home_levels=levels,home_level=level,home_total=total,home_studied=studied,home_target=target,home_done=done,home_review=rev,home_xp=earned,home_streak=streak,home_date=datetime.now(ZONE).strftime("%A, %d %B"))
+        g.home_notices=build_notices(con,uid)
+        return render_template("app.html",page="student",home_rank=rank_for(con,uid,level),next_set=next_set,notices=g.home_notices,home_levels=levels,home_level=level,home_total=total,home_studied=studied,home_target=target,home_done=done,home_review=rev,home_xp=earned,home_streak=streak,home_date=datetime.now(ZONE).strftime("%A, %d %B"))
 
     @app.get("/people")
     @require("owner")
@@ -293,20 +294,20 @@ def create_app(config=None):
             pupils=con.execute("SELECT id,name,username FROM users WHERE role='student' AND created_by=? ORDER BY name",(uid,)).fetchall()
             results=[];tasks=[];stats=None;xp=0
         invitation=con.execute("SELECT expires_at,used_at FROM invitations WHERE user_id=?",(uid,)).fetchone()
-        return render_template("app.html",page="person_profile",person=u,archived=archived,password_request=password,profile_badges=badges_for(con,uid) if u["role"]=="student" else [],courses=courses,results=results,tasks=tasks,stats=stats,xp=xp,pupils=pupils,code=code,reset_code=reset_code,invitation=invitation,profile_now=now())
+        person_photo=bool(not archived and u["username"] and con.execute("SELECT 1 FROM profile_photos WHERE user_id=?",(uid,)).fetchone())
+        return render_template("app.html",page="person_profile",person=u,person_photo=person_photo,archived=archived,password_request=password,profile_badges=badges_for(con,uid) if u["role"]=="student" else [],courses=courses,results=results,tasks=tasks,stats=stats,xp=xp,pupils=pupils,code=code,reset_code=reset_code,invitation=invitation,profile_now=now())
 
     @app.get("/me")
     @require("student")
     def me():
         con=db();uid=g.user["id"]
-        xp=point_state(con,uid)["points"]
-        from practice import streak_stats,rank_for
-        levels=[r[0] for r in con.execute("SELECT DISTINCT c.level FROM courses c JOIN enrollments e ON e.course_id=c.id WHERE e.student_id=? AND c.published=1 ORDER BY c.level DESC",(uid,))]
-        standings=[dict(level="Overall",rank=rank_for(con,uid,None),**point_state(con,uid))]
+        state=point_state(con,uid);xp=state["points"]
+        from practice import rank_for
+        standings=[dict(level="Overall",rank=rank_for(con,uid,None),**state)]
         return render_template("app.html",page="me",xp=xp,standings=standings,profile_badges=badges_for(con,uid))
 
     @app.post("/me/photo")
-    @require("student")
+    @require()
     def change_photo():
         import io
         from PIL import Image,ImageOps
@@ -326,9 +327,9 @@ def create_app(config=None):
                 con.execute("INSERT INTO profile_photos VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET image=excluded.image",(g.user["id"],out.getvalue()))
             except (ValueError,OSError,Image.DecompressionBombError):
                 flash("Choose a PNG, JPEG or WebP under 2 MB.")
-                return redirect(url_for("me"))
+                return redirect(url_for("me" if g.user["role"]=="student" else "account"))
         con.commit()
-        return redirect(url_for("me"))
+        return redirect(url_for("me" if g.user["role"]=="student" else "account"))
 
     @app.get("/profile-photo/<int:uid>")
     @require()
@@ -336,7 +337,7 @@ def create_app(config=None):
         from flask import send_file
         import io
         row=db().execute("""SELECT p.image FROM profile_photos p JOIN users u ON u.id=p.user_id
-            WHERE u.id=? AND u.role='student' AND u.username IS NOT NULL AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id)""",(uid,)).fetchone()
+            WHERE u.id=? AND (u.role='student' OR u.id=? OR ?=1) AND u.username IS NOT NULL AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id)""",(uid,g.user["id"],g.user["owner"])).fetchone()
         if not row: abort(404)
         response=send_file(io.BytesIO(row[0]),mimetype="image/jpeg")
         response.headers["Cache-Control"]="private, no-store"
@@ -347,10 +348,15 @@ def create_app(config=None):
         user=getattr(g,"user",None)
         theme=request.cookies.get("jl_theme","light")
         if theme not in ("light","dark","system"): theme="light"
+        # Card navigation swaps only the card content, not the global header.
+        card_request=request.method=="GET" and request.headers.get("X-JustLearn-Card")=="1" and request.endpoint in ("learning.session_detail","learning.deck_detail")
+        my_photo=bool(user and request.endpoint in ("me","account") and db().execute("SELECT 1 FROM profile_photos WHERE user_id=?",(user["id"],)).fetchone())
+        if card_request:
+            return {"unread_count":0,"initial_theme":theme,"my_photo":my_photo}
         if user and user["role"]=="student":
-            notices=build_notices(db(),user["id"])
-            return {"unread_count":sum(n["unread"] for n in notices),"initial_theme":theme,"my_photo":bool(db().execute("SELECT 1 FROM profile_photos WHERE user_id=?",(user["id"],)).fetchone())}
-        return {"unread_count":pending_password_requests() if user and user["role"]=="teacher" else 0,"initial_theme":theme}
+            notices=g.home_notices if hasattr(g,"home_notices") else build_notices(db(),user["id"])
+            return {"unread_count":sum(n["unread"] for n in notices),"initial_theme":theme,"my_photo":my_photo}
+        return {"unread_count":pending_password_requests() if user and user["role"]=="teacher" else 0,"initial_theme":theme,"my_photo":my_photo}
 
     @app.get("/service-worker.js")
     def service_worker():
@@ -725,6 +731,13 @@ def create_app(config=None):
 
     from vocab_format import ruby_back, reformat_imported
     app.jinja_env.filters["vocab_ruby"]=ruby_back
+    def kanji_line(value):
+        # Format the introduced-kanji list, not compound words on the cards.
+        compact=re.sub(r"[\s・·、,]+","",value)
+        if re.fullmatch(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff々]+",compact):
+            return "・".join(compact)
+        return value
+    app.jinja_env.filters["kanji_line"]=kanji_line
 
     @app.cli.command("format-n5-vocab")
     def format_n5_vocab():

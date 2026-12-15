@@ -8,12 +8,14 @@ def build_notices(con,student):
     now=int(time.time());day=today();notices=[]
     def add(key,title,detail,route,priority):
         notices.append(dict(key=key,title=title,detail=detail,url=route,priority=priority))
-    for e in con.execute("""SELECT e.*,c.level FROM exams e JOIN courses c ON c.id=e.course_id JOIN enrollments n ON n.course_id=c.id
+    for e in con.execute("""SELECT e.*,c.level,
+      (SELECT COUNT(*) FROM attempts a WHERE a.exam_id=e.id AND a.student_id=n.student_id) AS attempt_count,
+      EXISTS(SELECT 1 FROM attempts a WHERE a.exam_id=e.id AND a.student_id=n.student_id AND a.submitted IS NULL) AS active_attempt,
+      EXISTS(SELECT 1 FROM attempts a WHERE a.exam_id=e.id AND a.student_id=n.student_id AND a.submitted IS NOT NULL AND a.passed IS NULL) AS pending_attempt
+      FROM exams e JOIN courses c ON c.id=e.course_id JOIN enrollments n ON n.course_id=c.id
       WHERE n.student_id=? AND c.published=1 AND e.published=1 AND NOT EXISTS(SELECT 1 FROM attempts a WHERE a.exam_id=e.id AND a.student_id=? AND a.passed=1)
       ORDER BY e.opens""",(student,student)):
-        n=con.execute("SELECT COUNT(*) FROM attempts WHERE exam_id=? AND student_id=?",(e["id"],student)).fetchone()[0]
-        active=con.execute("SELECT id FROM attempts WHERE exam_id=? AND student_id=? AND submitted IS NULL",(e["id"],student)).fetchone()
-        pending=con.execute("SELECT 1 FROM attempts WHERE exam_id=? AND student_id=? AND submitted IS NOT NULL AND passed IS NULL",(e["id"],student)).fetchone()
+        n=e["attempt_count"];active=e["active_attempt"];pending=e["pending_attempt"]
         if pending:
             add("review:"+str(e["id"]),e["title"],"Awaiting teacher correction",url_for("learning.exam_detail",eid=e["id"]),1)
             continue
@@ -30,14 +32,15 @@ def build_notices(con,student):
             if r["weekday"]==local.weekday() and r["time"]<=local.strftime("%H:%M") and due_after_study(learned,r["lesson_id"],day):
                 add("schedule:"+str(r["id"])+":"+day,r["level"]+" · "+r["title"],"Study reminder · "+r["time"],url_for("learning.lesson_detail",lid=r["lesson_id"]),2)
     else:
-        for s in con.execute("""SELECT c.level,l.id category_id,l.title category_title FROM lessons l JOIN courses c ON c.id=l.course_id
-          JOIN enrollments e ON e.course_id=c.id WHERE e.student_id=? AND c.published=1
+        for s in con.execute("""SELECT c.level,l.id category_id,l.title category_title,COALESCE(p.reminder,1) AS reminder,COALESCE(p.reminder_time,'08:00') AS reminder_time
+          FROM lessons l JOIN courses c ON c.id=l.course_id
+          JOIN enrollments e ON e.course_id=c.id LEFT JOIN level_preferences p ON p.student_id=e.student_id AND p.level=c.level
+          WHERE e.student_id=? AND c.published=1
           AND COALESCE((SELECT revision FROM category_rules WHERE lesson_id=l.id),1)=1""",(student,)):
             level=s["level"]
             if not due_after_study(learned,s["category_id"],day):continue
-            pref=con.execute("SELECT * FROM level_preferences WHERE student_id=? AND level=?",(student,level)).fetchone()
-            if pref and not pref["reminder"]:continue
-            reminder_time=pref["reminder_time"] if pref else "08:00"
+            if not s["reminder"]:continue
+            reminder_time=s["reminder_time"]
             if local.strftime("%H:%M")<reminder_time:continue
             add("revision:"+level+":"+str(s["category_id"])+":"+day,level+" · "+s["category_title"]+" revision","Due today",url_for("learning.lesson_detail",lid=s["category_id"]),2)
     read={r[0] for r in con.execute("SELECT notice_key FROM notice_reads WHERE student_id=?",(student,))}
