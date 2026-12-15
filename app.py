@@ -403,6 +403,24 @@ def create_app(config=None):
                         return redirect(url_for("home"))
         return render_template("app.html",page="activate")
 
+    @app.post("/account/username")
+    @require("student")
+    def change_username():
+        username=request.form.get("username","").strip()
+        current=request.form.get("current","")
+        rate_limit("username_change",str(g.user["id"]))
+        if not USERNAME.fullmatch(username) or len(current)>128 or not check_password_hash(g.user["password_hash"],current):
+            flash("Enter a valid username and your current password.")
+            return redirect(url_for("account"))
+        con=db()
+        try:
+            con.execute("UPDATE users SET username=? WHERE id=?",(username,g.user["id"]))
+            audit("username_changed",g.user["id"]);con.commit()
+            flash("Username updated.")
+        except sqlite3.IntegrityError:
+            con.rollback();flash("Username already taken.")
+        return redirect(url_for("account"))
+
     @app.post("/username-available")
     def username_available():
         from flask import jsonify

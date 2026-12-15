@@ -9,12 +9,12 @@
 <title>JustLearn · 学</title>
 <link rel="icon" href="{{ url_for('static',filename='logo-crisp.svg') }}" type="image/svg+xml">
 <script src="{{ url_for('static',filename='theme.js') }}"></script>
-<link rel="stylesheet" href="{{ url_for('static',filename='style.css',v='study7') }}">
-<script src="{{ url_for('static',filename='app.js',v='study7') }}" defer></script>
+<link rel="stylesheet" href="{{ url_for('static',filename='style.css',v='study8') }}">
+<script src="{{ url_for('static',filename='app.js',v='study8') }}" defer></script>
 </head>
 <body class="page-{{ page }}{% if view is defined %} view-{{ view }}{% endif %}{% if g.user %} signed-in role-{{ g.user.role }}{% endif %}">
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{ session.csrf }}">{% endmacro %}
-{% macro glyph(name) %}<svg class="glyph glyph-{{ name }}" viewBox="0 0 24 24" aria-hidden="true"><use href="{{ url_for('static',filename='ui-icons.svg',v='study7') }}#{{ name }}"></use></svg>{% endmacro %}
+{% macro glyph(name) %}<svg class="glyph glyph-{{ name }}" viewBox="0 0 24 24" aria-hidden="true"><use href="{{ url_for('static',filename='ui-icons.svg',v='study8') }}#{{ name }}"></use></svg>{% endmacro %}
 {% set parent_url=none %}
 {% if g.user %}
   {% if page not in ['student','teacher_home'] %}{% set parent_url=url_for('home') %}{% endif %}
@@ -124,7 +124,7 @@
 {% elif page=='learning' %}
 {% include 'learning.html' %}
 {% elif page=='account' %}
-<h1>Account &amp; security</h1><p>{{ g.user.name }} · {{ g.user.username }}</p>
+<h1>Account &amp; security</h1><p>{{ g.user.name }} · @{{ g.user.username }}</p>{% if g.user.role=='student' %}<details class="panel"><summary>Change username</summary><form class="stack" method="post" action="{{ url_for('change_username') }}">{{ csrf() }}<label>Username<input name="username" required maxlength="32" minlength="3" value="{{ g.user.username }}" data-username-check data-check-url="{{ url_for('username_available') }}" autocomplete="username" autocapitalize="none"></label><small id="username-status" role="status"></small><label>Current password<input type="password" name="current" required maxlength="128" autocomplete="current-password"></label><button>Save username</button></form><small>Full name is set by your teacher and cannot be edited.</small></details>{% endif %}
 <section class="panel"><h2>Change password</h2>
 {% if allowed %}<form action="{{ url_for('change_password') }}" method="post" class="stack">{{ csrf() }}<label>Current password<input name="current" type="password" required maxlength="128" autocomplete="current-password"></label><label>New password<input name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label><label>Confirm password<input name="confirm" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label><button class="primary">Change password</button></form>
 {% elif pw_request and pw_request.status=='pending' %}<p>Your teacher has received the reset request.</p><a class="button-link" href="{{ url_for('reset_password') }}">Enter reset code</a>

@@ -59,7 +59,7 @@ async function practiceSubmit(form,submitter){
  const doc=new DOMParser().parseFromString(await r.text(),"text/html"),next=doc.querySelector("main");
  if(!next||!doc.body.classList.contains("view-session")){location.assign(r.url||location.href);return}
  document.querySelector("main").replaceWith(next);document.body.className=doc.body.className;window.history.replaceState(null,"",r.url);
- initForms(next);initFlashcard();initAutoSubmit(next);window.scrollTo({top:0,behavior:"instant"});
+ initForms(next);initFlashcard();initAutoSubmit(next);themeSelects(next);window.scrollTo({top:0,behavior:"instant"});
  }catch{card?.classList.remove("fly-left","fly-right");alert("Connection interrupted. Your saved answers are safe; refresh to resume.")}
  finally{practiceBusy=false}
 }
@@ -104,3 +104,27 @@ function liveCredentials(){
  }
 }
 liveCredentials();
+
+/* Progressive themed single-selects: retain original field for form submission. */
+function themeSelects(scope=document){
+ for(const s of scope.querySelectorAll("select:not([multiple])")){
+  if(s.dataset.themed||s.size>1)continue;s.dataset.themed="1";
+  const wrap=document.createElement("div"),button=document.createElement("button"),list=document.createElement("div");
+  wrap.className="themed-select";button.className="select-trigger";button.type="button";button.setAttribute("aria-haspopup","listbox");button.setAttribute("aria-expanded","false");button.disabled=s.disabled;
+  list.className="select-menu";list.hidden=true;list.setAttribute("role","listbox");
+  const label=s.closest("label");button.setAttribute("aria-label",s.getAttribute("aria-label")||label?.textContent.trim().split("\n")[0]||s.name.replaceAll("_"," "));
+  s.after(wrap);wrap.append(button,list);s.hidden=true;
+  const sync=()=>{button.textContent=s.selectedOptions[0]?.textContent||"Choose";for(const [i,b] of [...list.children].entries())b.setAttribute("aria-selected",String(i===s.selectedIndex))};
+  const close=()=>{list.hidden=true;button.setAttribute("aria-expanded","false")};
+  const open=()=>{for(const w of document.querySelectorAll(".select-menu:not([hidden])")){w.hidden=true;w.previousElementSibling.setAttribute("aria-expanded","false")}list.hidden=false;button.setAttribute("aria-expanded","true");(list.children[s.selectedIndex]||list.querySelector("button:not(:disabled)"))?.focus()};
+  for(const [i,o] of [...s.options].entries()){
+   const b=document.createElement("button");b.type="button";b.setAttribute("role","option");b.textContent=o.textContent;b.disabled=o.disabled;
+   b.addEventListener("click",()=>{s.selectedIndex=i;sync();close();button.focus();s.dispatchEvent(new Event("change",{bubbles:true}))});list.append(b);
+  }
+  button.addEventListener("click",()=>list.hidden?open():close());
+  wrap.addEventListener("keydown",e=>{if(e.key==="Escape"){close();button.focus();e.preventDefault()}else if(e.key==="Tab"){close()}else if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();if(list.hidden)open();else {const opts=[...list.querySelectorAll("button:not(:disabled)")],i=opts.indexOf(document.activeElement);opts[(i+(e.key==="ArrowDown"?1:-1)+opts.length)%opts.length]?.focus()}}});
+  s.addEventListener("change",sync);s.addEventListener("invalid",()=>button.focus());sync();
+ }
+}
+document.addEventListener("pointerdown",e=>{for(const list of document.querySelectorAll(".select-menu:not([hidden])"))if(!list.parentElement.contains(e.target)){list.hidden=true;list.previousElementSibling.setAttribute("aria-expanded","false")}});
+themeSelects();

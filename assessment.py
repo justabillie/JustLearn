@@ -1,3 +1,4 @@
+from question_types import author as author_question, snapshot as question_snapshot, read_answer, correct as answer_correct, display_answer
 """Teacher-authored assessments and assignments, server-side scoring."""
 import io
 import json
@@ -127,12 +128,12 @@ def register_assessment(bp,db,require,course,value,image):
     def finish(t):
         if t["submitted"]: return
         items=json.loads(t["snapshot"]);answers=json.loads(t["answers"])
-        correct=sum(answers.get(str(i))==q["correct"] for i,q in enumerate(items))
+        correct=sum(answer_correct(q,answers.get(str(i))) for i,q in enumerate(items))
         total=len(items);passed=int(total>0 and correct*100>=t["threshold"]*total)
         con=db()
         con.execute("UPDATE attempts SET submitted=?,correct_count=?,total=?,passed=? WHERE id=? AND submitted IS NULL",(now(),correct,total,passed,t["id"]))
         e=con.execute("SELECT e.*,c.level FROM exams e JOIN courses c ON c.id=e.course_id WHERE e.id=?",(t["exam_id"],)).fetchone()
-        if items and items[0].get("manual"):
+        if any(q.get("manual") for q in items):
             con.execute("UPDATE attempts SET passed=NULL WHERE id=?",(t["id"],))
             return
         if passed:
@@ -226,10 +227,8 @@ def register_assessment(bp,db,require,course,value,image):
         e,c=exam(eid,True)
         try:
             prompt=value("prompt",6000,False);pic=image("question")
-            options=[x.strip() for x in request.form.get("options","").splitlines() if x.strip()]
-            correct=int(request.form.get("correct","1"))-1
-            if not (prompt or pic) or not 2<=len(options)<=6 or len(set(options))!=len(options) or any(len(x)>1000 for x in options) or not 0<=correct<len(options):
-                raise ValueError("Enter a question and 2–6 distinct options, with a valid correct option number.")
+            if not (prompt or pic):raise ValueError("Enter question text or an image.")
+            options,correct=author_question(request.form)
         except ValueError as ex: flash(str(ex));return redirect(url_for("learning.exam_detail",eid=eid))
         con=db();con.execute("BEGIN IMMEDIATE")
         if con.execute("SELECT 1 FROM attempts WHERE exam_id=?",(eid,)).fetchone():
@@ -282,8 +281,7 @@ def register_assessment(bp,db,require,course,value,image):
         if e["draw_count"]: rows=RNG.sample(rows,e["draw_count"])
         items=[]
         for q in rows:
-            options=json.loads(q["options"]);order=list(range(len(options)));RNG.shuffle(order)
-            items.append(dict(qid=q["id"],prompt=q["prompt"],image=bool(q["image"]),options=[options[i] for i in order],correct=order.index(q["correct"]),manual=bool(e["manual"])))
+            items.append(question_snapshot(q,RNG,e["manual"]))
         RNG.shuffle(items)
         start=now();deadline=min(start+60*e["minutes"],e["closes"] or start+60*e["minutes"])
         tid=con.execute("INSERT INTO attempts(exam_id,student_id,number,started,deadline,snapshot,threshold) VALUES(?,?,?,?,?,?,?)",(eid,uid(),n+1,start,deadline,json.dumps(items,ensure_ascii=False),e["pass_mark"])).lastrowid
@@ -298,10 +296,11 @@ def register_assessment(bp,db,require,course,value,image):
         elif not t["submitted"] and request.method=="POST":
             answers=json.loads(t["answers"])
             index=request.form.get("index",type=int)
-            selected=request.form.get("selected",type=int)
-            if index is not None and selected is not None and 0<=index<len(items) and 0<=selected<len(items[index]["options"]):
-                answers[str(index)]=selected
-                con.execute("UPDATE attempts SET answers=? WHERE id=?",(json.dumps(answers),tid))
+            if index is not None and 0<=index<len(items):
+                selected=read_answer(items[index],request.form)
+                if selected is not None: answers[str(index)]=selected
+                else: answers.pop(str(index),None)
+                con.execute("UPDATE attempts SET answers=? WHERE id=?",(json.dumps(answers,ensure_ascii=False),tid))
             t=attempt(tid)
             if request.form.get("action")=="submit": finish(t)
         t=attempt(tid);con.commit()
@@ -338,7 +337,7 @@ def register_assessment(bp,db,require,course,value,image):
                     unlock(t["student_id"],c["id"])
             con.commit()
             return redirect(url_for("learning.exam_detail",eid=e["id"]))
-        return page("review_attempt",exam=e,attempt=t,items=items,answers=answers)
+        return page("review_attempt",exam=e,attempt=t,items=items,answers=answers,display_answer=display_answer)
 
     @bp.post("/courses/<int:cid>/assignments")
     @require("teacher")
