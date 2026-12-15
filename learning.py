@@ -313,7 +313,8 @@ def register_learning(app, db, require):
         if g.user["role"]=="student":
             return redirect(url_for("learning.start_study",did=did))
         rows=db().execute("""SELECT id,front,back,front_image IS NOT NULL AS has_front,
-                         back_image IS NOT NULL AS has_back FROM cards WHERE deck_id=? ORDER BY id""",(did,)).fetchall()
+                         back_image IS NOT NULL AS has_back,
+                         EXISTS(SELECT 1 FROM deck_sequence s JOIN curriculum_tracks t ON t.lesson_id=s.lesson_id WHERE s.deck_id=cards.deck_id AND t.track='vocabulary') AS vocab_card FROM cards WHERE deck_id=? ORDER BY id""",(did,)).fetchall()
         rows=list(rows)
         if request.args.get("shuffle")=="1":
             import random

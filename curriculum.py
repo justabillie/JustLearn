@@ -112,8 +112,12 @@ def import_curriculum(con,course_id,data):
             # Match normal editor's non-reusable card id policy.
             first=con.execute("""SELECT COALESCE(MAX(id),0)+1 FROM
               (SELECT id FROM cards UNION ALL SELECT card_id FROM practice_items UNION ALL SELECT card_id FROM card_progress UNION ALL SELECT id FROM retired_curriculum_cards)""").fetchone()[0]
-            con.executemany("INSERT INTO cards(id,deck_id,front,back) VALUES(?,?,?,?)",
-                            [(first+i,did,c["front"],c["back"]) for i,c in enumerate(u["cards"])])
+            from vocab_format import convert
+            values=[]
+            for i,c in enumerate(u["cards"]):
+                sides=convert(c["front"],c["back"]) if track=="vocabulary" else None
+                values.append((first+i,did,*(sides or (c["front"],c["back"]))))
+            con.executemany("INSERT INTO cards(id,deck_id,front,back) VALUES(?,?,?,?)",values)
             counts["created_decks"]+=1;counts["created_cards"]+=len(u["cards"])
     return counts
 

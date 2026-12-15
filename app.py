@@ -711,6 +711,29 @@ def create_app(config=None):
         init_db()
         click.echo("Database initialized.")
 
+    from vocab_format import ruby_back, reformat_imported
+    app.jinja_env.filters["vocab_ruby"]=ruby_back
+
+    @app.cli.command("format-n5-vocab")
+    def format_n5_vocab():
+        """Reverse the imported N5 vocabulary cards in place with a SQLite backup."""
+        init_db()
+        con=db()
+        backup=Path(app.config["DATABASE"]).with_name("justlearn-before-vocab-"+secrets.token_hex(8)+".sqlite3")
+        fd=os.open(backup,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+        os.close(fd)
+        with sqlite3.connect(str(backup)) as dest:
+            con.backup(dest)
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            changed,unchanged=reformat_imported(con)
+            con.commit()
+        except (ValueError,sqlite3.Error) as e:
+            con.rollback()
+            raise click.ClickException(str(e))
+        click.echo(f"N5 vocabulary: {changed} cards reformatted; {unchanged} already formatted or custom cards preserved.")
+        click.echo("Database backup: "+str(backup))
+
     @app.cli.command("import-n5")
     @click.option("--file","source_file",type=click.Path(exists=True,dir_okay=False),required=True)
     @click.option("--course-id",type=int,default=None)

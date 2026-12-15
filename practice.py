@@ -83,7 +83,8 @@ def register_practice(bp,db,require,deck):
         return s
     def session_items(s, pending=True):
         return db().execute(f"""SELECT pi.*,ca.front,ca.back,ca.front_image IS NOT NULL AS has_front,
-             ca.back_image IS NOT NULL AS has_back,d.title AS deck_title
+             ca.back_image IS NOT NULL AS has_back,d.title AS deck_title,
+             EXISTS(SELECT 1 FROM curriculum_tracks t JOIN deck_sequence seq ON seq.lesson_id=t.lesson_id WHERE seq.deck_id=d.id AND t.track='vocabulary') AS vocab_card
              FROM practice_items pi JOIN cards ca ON ca.id=pi.card_id AND ca.deck_id=pi.deck_id
              JOIN decks d ON d.id=ca.deck_id JOIN lessons l ON l.id=d.lesson_id JOIN courses c ON c.id=l.course_id
              JOIN enrollments e ON e.course_id=c.id AND e.student_id=?
