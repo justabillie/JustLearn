@@ -209,7 +209,9 @@ def register_practice(bp,db,require,deck):
         finish_if_ready(s)
         s=owned_session(sid);items=session_items(s,False)
         requested=request.args.get("item",type=int)
-        current=next((i for i in items if i["id"]==requested),None) if requested else next((i for i in items if i["answer"] is None),None)
+        current=next((i for i in items if i["id"]==requested),None) if requested else None
+        if current is None:
+            current=next((i for i in items if i["answer"] is None),None)
         idx=next((n for n,i in enumerate(items) if current and i["id"]==current["id"]),-1)
         previous=items[idx-1]["id"] if idx>0 else None
         following=items[idx+1]["id"] if 0<=idx<len(items)-1 else None
