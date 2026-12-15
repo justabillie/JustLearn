@@ -73,6 +73,8 @@ CREATE TABLE IF NOT EXISTS rate_limits (
  scope TEXT PRIMARY KEY, bucket INTEGER NOT NULL, count INTEGER NOT NULL
 );
 """
+ALL_SCHEMA = SCHEMA + LEARNING_SCHEMA + PRACTICE_SCHEMA + ASSESSMENT_SCHEMA + REWARD_SCHEMA + CURRICULUM_SCHEMA + POINT_SCHEMA + REMINDER_SCHEMA + LECTURE_SCHEMA + PUSH_SCHEMA
+
 USERNAME = re.compile(r"[a-zA-Z0-9_.-]{3,32}\Z")
 
 def now():
@@ -83,6 +85,7 @@ def create_app(config=None):
     app.config.update(
         SECRET_KEY=os.getenv("JUSTLEARN_SECRET"),
         DATABASE=str(Path(app.instance_path) / "justlearn.sqlite3"),
+        DATABASE_URL=os.getenv("DATABASE_URL"),
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.getenv("JUSTLEARN_SECURE_COOKIE") == "1",
@@ -94,13 +97,20 @@ def create_app(config=None):
         app.config.update(config)
     if not app.config["SECRET_KEY"] or len(app.config["SECRET_KEY"]) < 32:
         raise RuntimeError("Set JUSTLEARN_SECRET to a stable random value of at least 32 characters.")
-    Path(app.config["DATABASE"]).parent.mkdir(parents=True, exist_ok=True)
+    if os.getenv("VERCEL") and not app.config["DATABASE_URL"]:
+        raise RuntimeError("Hosted JustLearn requires DATABASE_URL; SQLite is not a durable Vercel database.")
+    if not app.config["DATABASE_URL"]:
+        Path(app.config["DATABASE"]).parent.mkdir(parents=True, exist_ok=True)
 
     def db():
         if "db" not in g:
-            g.db = sqlite3.connect(app.config["DATABASE"], timeout=10)
-            g.db.row_factory = sqlite3.Row
-            g.db.execute("PRAGMA foreign_keys=ON")
+            if app.config["DATABASE_URL"]:
+                from postgres_db import Postgres
+                g.db=Postgres(app.config["DATABASE_URL"])
+            else:
+                g.db = sqlite3.connect(app.config["DATABASE"], timeout=10)
+                g.db.row_factory = sqlite3.Row
+                g.db.execute("PRAGMA foreign_keys=ON")
         return g.db
 
     @app.teardown_appcontext
@@ -109,7 +119,7 @@ def create_app(config=None):
             g.db.close()
 
     def init_db():
-        db().executescript(SCHEMA + LEARNING_SCHEMA + PRACTICE_SCHEMA + ASSESSMENT_SCHEMA + REWARD_SCHEMA + CURRICULUM_SCHEMA + POINT_SCHEMA + REMINDER_SCHEMA + LECTURE_SCHEMA + PUSH_SCHEMA)
+        db().executescript(ALL_SCHEMA)
         seed_rewards(db())
         init_points(db())
         db().commit()
@@ -719,6 +729,7 @@ def create_app(config=None):
     @app.cli.command("format-n5-vocab")
     def format_n5_vocab():
         """Reverse the imported N5 vocabulary cards in place with a SQLite backup."""
+        if app.config["DATABASE_URL"]: raise click.ClickException("Format vocabulary in the local SQLite database before migrating.")
         init_db()
         con=db()
         backup=Path(app.config["DATABASE"]).with_name("justlearn-before-vocab-"+secrets.token_hex(8)+".sqlite3")
@@ -741,6 +752,8 @@ def create_app(config=None):
     @click.option("--course-id",type=int,default=None)
     @click.option("--remove-test-lessons","remove_test_lessons_flag",is_flag=True,help="Remove old top-level Lesson 1–25 categories after import; save a database backup first.")
     def import_n5(source_file,course_id,remove_test_lessons_flag=False):
+        if app.config["DATABASE_URL"] and remove_test_lessons_flag:
+            raise click.ClickException("Cleanup requires a local SQLite backup. Run before migration.")
         try: data=load_payload(source_file)
         except (ValueError,OSError,TypeError,KeyError) as e: raise click.ClickException(str(e))
         init_db()

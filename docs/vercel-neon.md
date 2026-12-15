@@ -1,0 +1,7 @@
+# Vercel + Neon deployment
+This branch adds a PostgreSQL runtime without removing SQLite local development. Do not deploy until the PostgreSQL CI job passes and the migration has been verified. The server must never use SQLite on Vercel. Set the existing stable JUSTLEARN_SECRET, JUSTLEARN_SECURE_COOKIE=1 and DATABASE_URL (Neon pooled URI) in Vercel Production only. Do not expose these in chat, GitHub or browser code.
+1. Stop the local server, pull the tested branch, activate the venv, install requirements.txt. Run local init-db and format-n5-vocab if not already done (no DATABASE_URL in shell).
+2. Take a consistent SQLite backup. The migration script also reads a consistent SQLite snapshot and never writes to the source.
+3. Paste the Neon direct or pooled connection URI into a private shell prompt using read -rs, export DATABASE_URL, run python migrate_postgres.py instance/justlearn.sqlite3, then unset DATABASE_URL. This requires local network access to Neon. The script refuses any nonempty public schema and verifies table counts inside a single transaction.
+4. Only after successful migration and tests, promote the tested code to main and deploy with Flask preset. The WSGI entrypoint does not initialize or overwrite production data.
+5. Verify login, course, photo, XP, tests and assignment data on the hosted origin. Keep the original SQLite backup. Weekly badges and hosted phone-push scheduler are separate outstanding work.

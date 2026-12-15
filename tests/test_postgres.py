@@ -1,0 +1,60 @@
+import os
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+from app import create_app
+from postgres_db import translate,Row
+from migrate_postgres import migrate
+
+class TranslationTests(unittest.TestCase):
+    def test_row_contract(self):
+        r=Row((1,"A"),("id","name"))
+        self.assertEqual(dict(r),{"id":1,"name":"A"})
+        self.assertEqual(dict([r]),{1:"A"})
+        self.assertEqual(r[0],r["id"])
+    def test_translation(self):
+        s,has_id=translate("INSERT OR IGNORE INTO learning_xp VALUES(?,?,?,?,?,?,?)",True)
+        self.assertTrue(has_id)
+        self.assertIn("ON CONFLICT DO NOTHING RETURNING id",s)
+        self.assertIn("::integer",translate("SELECT SUM(answer=1) FROM practice_items")[0])
+
+@unittest.skipUnless(os.getenv("TEST_POSTGRES_URL"),"Requires disposable CI Postgres")
+class PostgresSmoke(unittest.TestCase):
+    def test_migration_and_app(self):
+        url=os.environ["TEST_POSTGRES_URL"]
+        with tempfile.TemporaryDirectory() as tmp:
+            file=Path(tmp)/"source.sqlite3"
+            base={"TESTING":True,"SECRET_KEY":"test-"*15,"DATABASE":str(file),"DATABASE_URL":None,"SESSION_COOKIE_SECURE":False}
+            local=create_app(base)
+            runner=local.test_cli_runner()
+            self.assertEqual(runner.invoke(args=["create-owner","--name","Owner","--username","owner","--password","owner123"]).exit_code,0)
+            from werkzeug.security import generate_password_hash
+            import time
+            with sqlite3.connect(file) as c:
+                c.execute("INSERT INTO users(id,name,role,created_by,username,password_hash,created_at) VALUES(2,'Learner','student',1,'learner',?,?)",(generate_password_hash("study123"),int(time.time())))
+                c.execute("INSERT INTO courses(id,teacher_id,level,title,published) VALUES(1,1,'N5','Japanese',1)")
+                c.execute("INSERT INTO lessons(id,course_id,position,title) VALUES(1,1,1,'Vocabulary')")
+                c.execute("INSERT INTO decks(id,lesson_id,title,category,published) VALUES(1,1,'Words','Vocabulary',1)")
+                c.execute("INSERT INTO cards(id,deck_id,front,back) VALUES(1,1,'School','学校')")
+                c.execute("INSERT INTO enrollments VALUES(1,2)")
+            counts=migrate(file,url)
+            self.assertEqual(counts["users"],2)
+            self.assertEqual(counts["cards"],1)
+            with self.assertRaises(ValueError):migrate(file,url)
+            hosted=create_app(dict(base,DATABASE_URL=url))
+            def login(username,password):
+                client=hosted.test_client()
+                client.get("/login")
+                with client.session_transaction() as s:csrf=s["csrf"]
+                self.assertEqual(client.post("/login",data=dict(username=username,password=password,csrf=csrf)).status_code,302)
+                return client
+            student=login("LEARNER","study123")
+            for path in ("/","/me","/learn/","/learn/?tab=review","/learn/courses/1","/learn/lessons/1","/learn/leaderboard","/learn/notifications","/learn/assessments"):
+                self.assertEqual(student.get(path).status_code,200,path)
+            r=student.get("/learn/decks/1",follow_redirects=True)
+            self.assertEqual(r.status_code,200)
+            self.assertIn(b"School",r.data)
+            owner=login("owner","owner123")
+            for path in ("/people","/people/2","/learn/activity/2","/learn/decks/1"):
+                self.assertEqual(owner.get(path).status_code,200,path)
