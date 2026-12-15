@@ -59,7 +59,7 @@ async function practiceSubmit(form,submitter){
  const doc=new DOMParser().parseFromString(await r.text(),"text/html"),next=doc.querySelector("main");
  if(!next||!doc.body.classList.contains("view-session")){location.assign(r.url||location.href);return}
  document.querySelector("main").replaceWith(next);document.body.className=doc.body.className;window.history.replaceState(null,"",r.url);
- initForms(next);initFlashcard();window.scrollTo({top:0,behavior:"instant"});
+ initForms(next);initFlashcard();initAutoSubmit(next);window.scrollTo({top:0,behavior:"instant"});
  }catch{card?.classList.remove("fly-left","fly-right");alert("Connection interrupted. Your saved answers are safe; refresh to resume.")}
  finally{practiceBusy=false}
 }
@@ -69,15 +69,16 @@ function initFlashcard(){
  const flip=()=>{const on=card.classList.toggle("flipped");card.setAttribute("aria-pressed",String(on));document.getElementById("card-front")?.setAttribute("aria-hidden",String(on));document.getElementById("card-back")?.setAttribute("aria-hidden",String(!on))};
  const reset=()=>{card.classList.remove("dragging");card.style.setProperty("--drag-x","0px");card.style.setProperty("--drag-rot","0deg");delete card.dataset.swipe};
  card.addEventListener("click",()=>{if(!ignore&&!practiceBusy)flip();ignore=false});
- card.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();flip()}else if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();document.getElementById("rate-form").requestSubmit(document.getElementById(e.key==="ArrowRight"?"known":"not-known"))}});
- card.addEventListener("pointerdown",e=>{if(practiceBusy)return;x=e.clientX;y=e.clientY;drag=true;ignore=false;card.setPointerCapture(e.pointerId);card.classList.add("dragging")});
+ card.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();flip()}else if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();const link=document.querySelector(e.key==="ArrowRight"?"a.card-nav.next":"a.card-nav.prev");if(link)location.assign(link.href)}});
+ card.addEventListener("pointerdown",e=>{if(practiceBusy||!document.getElementById("rate-form"))return;x=e.clientX;y=e.clientY;drag=true;ignore=false;card.setPointerCapture(e.pointerId);card.classList.add("dragging")});
  card.addEventListener("pointermove",e=>{if(!drag)return;const dx=e.clientX-x,dy=e.clientY-y;if(Math.abs(dx)>Math.abs(dy)*1.2){card.style.setProperty("--drag-x",dx+"px");card.style.setProperty("--drag-rot",Math.max(-16,Math.min(16,dx/12))+"deg");if(Math.abs(dx)>35)card.dataset.swipe=dx>0?"yes":"no";else delete card.dataset.swipe}});
  card.addEventListener("pointerup",e=>{if(!drag)return;drag=false;const dx=e.clientX-x,dy=e.clientY-y;if(Math.abs(dx)>65&&Math.abs(dx)>Math.abs(dy)*1.5){ignore=true;document.getElementById("rate-form").requestSubmit(document.getElementById(dx>0?"known":"not-known"))}else{ignore=Math.abs(dx)>12;reset()}});
  card.addEventListener("pointercancel",()=>{drag=false;reset()});
  const shuffle=card.closest("main").querySelector('form[action$="/shuffle"]');if(shuffle)shuffle.dataset.practice="1";
 }
 initForms();initFlashcard();
-document.querySelectorAll("[data-auto-submit]").forEach(e=>e.addEventListener("change",()=>e.form.requestSubmit()));
+function initAutoSubmit(scope=document){scope.querySelectorAll("[data-auto-submit]").forEach(e=>e.addEventListener("change",()=>e.form.requestSubmit()))}
+initAutoSubmit();
 const clock=document.getElementById("exam-clock");if(clock){const end=Number(clock.dataset.deadline),start=Number(clock.dataset.serverNow),base=performance.now();let expired=false;function tick(){const left=Math.max(0,Math.ceil(end-start-(performance.now()-base)/1000));clock.textContent="Time left: "+Math.floor(left/60)+":"+String(left%60).padStart(2,"0");if(left===0&&!expired){expired=true;document.getElementById("exam-form").requestSubmit()}}tick();setInterval(tick,250)}
 if("serviceWorker" in navigator&&window.isSecureContext)navigator.serviceWorker.register("/service-worker.js").catch(()=>{});
 

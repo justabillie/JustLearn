@@ -95,6 +95,11 @@ with tempfile.TemporaryDirectory() as tmp:
             page.get_by_text("Everyday Japanese",exact=True).click()
             expect(page.locator(".back-control")).to_have_attribute("href","/learn/lessons/1")
             assert page.get_by_text("Start or resume practice",exact=True).count()==0
+            expect(page.locator("#practice-filter")).to_be_visible()
+            expect(page.get_by_role("button",name="Shuffle remaining cards")).to_be_visible()
+            page.get_by_role("link",name="Next card").click()
+            expect(page.get_by_role("link",name="Previous card")).to_be_visible()
+            page.get_by_role("link",name="Previous card").click()
             card=page.locator("#practice-card")
             expect(card).to_be_visible();card.click()
             expect(card).to_have_class("panel flashcard flipped")

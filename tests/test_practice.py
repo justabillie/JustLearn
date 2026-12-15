@@ -43,3 +43,29 @@ class PracticeTests(unittest.TestCase):
         self.post(self.student,"/learn/decks/1/practice",filter="all")
         self.post(self.owner,"/learn/courses/1/enroll",student_id=2,action="remove")
         self.assertEqual(self.student.get("/learn/practice/1").status_code,403)
+
+    def test_card_navigation_is_read_only_and_out_of_order_rating(self):
+        self.activate(self.student,self.invite())
+        self.create_content();self.publish()
+        self.post(self.owner,"/learn/courses/1/enroll",student_id=2)
+        with sqlite3.connect(self.path) as c:
+            c.execute("INSERT INTO cards(id,deck_id,front,back) VALUES(2,1,'山','mountain')")
+            c.execute("INSERT INTO cards(id,deck_id,front,back) VALUES(3,1,'川','river')")
+        self.post(self.student,"/learn/decks/1/practice",filter="all")
+        self.assertIn(b"Next card",self.student.get("/learn/practice/1").data)
+        self.assertIn("山",self.student.get("/learn/practice/1?item=2").get_data(as_text=True))
+        with sqlite3.connect(self.path) as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM learning_xp").fetchone()[0],0)
+        self.post(self.student,"/learn/practice/1/answer",item_id=2,known=1)
+        self.assertIn(b"Saved",self.student.get("/learn/practice/1?item=2").data)
+        self.post(self.student,"/learn/practice/1/answer",item_id=2,known=0)
+        self.post(self.student,"/learn/practice/1/shuffle")
+        with sqlite3.connect(self.path) as c:
+            self.assertEqual(c.execute("SELECT answer FROM practice_items WHERE id=2").fetchone()[0],1)
+            self.assertEqual(c.execute("SELECT COUNT(DISTINCT position) FROM practice_items").fetchone()[0],3)
+            self.assertEqual(c.execute("SELECT SUM(amount) FROM learning_xp").fetchone()[0],2)
+        self.post(self.student,"/learn/practice/1/answer",item_id=3,known=0)
+        self.post(self.student,"/learn/practice/1/answer",item_id=1,known=1)
+        self.assertIn(b"Session complete",self.student.get("/learn/practice/1").data)
+        self.assertIn(b"Saved",self.student.get("/learn/practice/1?item=1").data)
+        self.assertIn(b"Rank",self.student.get("/").data)

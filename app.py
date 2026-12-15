@@ -223,7 +223,7 @@ def create_app(config=None):
           JOIN lessons l ON l.id=d.lesson_id JOIN courses c ON c.id=l.course_id JOIN enrollments e ON e.course_id=c.id AND e.student_id=s.student_id
           WHERE s.student_id=? AND c.level=? AND c.published=1 AND d.published=1 AND COALESCE((SELECT revision FROM category_rules WHERE lesson_id=l.id),1)=1""",(uid,level)).fetchone()[0]
         pref=con.execute("SELECT target FROM level_preferences WHERE student_id=? AND level=?",(uid,level)).fetchone()
-        from practice import today,ZONE
+        from practice import today,ZONE,rank_for
         from datetime import datetime,date
         rev=con.execute("SELECT * FROM practice_sessions WHERE student_id=? AND level=? AND day=? AND kind='revision'",(uid,level,today())).fetchone()
         target=min(pref["target"] if pref else 30,eligible)
@@ -244,7 +244,7 @@ def create_app(config=None):
             WHERE e.student_id=? AND c.level=? AND c.published=1 AND d.published=1
             AND NOT EXISTS(SELECT 1 FROM studied_decks sd WHERE sd.student_id=e.student_id AND sd.deck_id=d.id)
             AND {unlocked_sql("d.id","e.student_id")} ORDER BY l.position,COALESCE(seq.position,d.id),d.id LIMIT 1""",(uid,level)).fetchone()
-        return render_template("app.html",page="student",next_set=next_set,notices=build_notices(con,uid),home_levels=levels,home_level=level,home_total=total,home_studied=studied,home_target=target,home_done=done,home_review=rev,home_xp=earned,home_streak=streak,home_date=datetime.now(ZONE).strftime("%A, %d %B"))
+        return render_template("app.html",page="student",home_rank=rank_for(con,uid,level),next_set=next_set,notices=build_notices(con,uid),home_levels=levels,home_level=level,home_total=total,home_studied=studied,home_target=target,home_done=done,home_review=rev,home_xp=earned,home_streak=streak,home_date=datetime.now(ZONE).strftime("%A, %d %B"))
 
     @app.get("/people")
     @require("teacher")
@@ -277,7 +277,10 @@ def create_app(config=None):
     def me():
         con=db();uid=g.user["id"]
         xp=con.execute("SELECT COALESCE(SUM(amount),0) FROM learning_xp WHERE student_id=?",(uid,)).fetchone()[0]
-        return render_template("app.html",page="me",xp=xp,profile_badges=badges_for(con,uid))
+        from practice import streak_stats,rank_for
+        levels=[r[0] for r in con.execute("SELECT DISTINCT c.level FROM courses c JOIN enrollments e ON e.course_id=c.id WHERE e.student_id=? AND c.published=1 ORDER BY c.level DESC",(uid,))]
+        standings=[dict(level=l,rank=rank_for(con,uid,l),**streak_stats(con,uid,l)) for l in levels]
+        return render_template("app.html",page="me",xp=xp,standings=standings,profile_badges=badges_for(con,uid))
 
     @app.context_processor
     def navigation_context():

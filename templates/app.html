@@ -9,12 +9,12 @@
 <title>JustLearn · 学</title>
 <link rel="icon" href="{{ url_for('static',filename='logo-crisp.svg') }}" type="image/svg+xml">
 <script src="{{ url_for('static',filename='theme.js') }}"></script>
-<link rel="stylesheet" href="{{ url_for('static',filename='style.css',v='compact3') }}">
-<script src="{{ url_for('static',filename='app.js',v='compact3') }}" defer></script>
+<link rel="stylesheet" href="{{ url_for('static',filename='style.css',v='polish4') }}">
+<script src="{{ url_for('static',filename='app.js',v='polish4') }}" defer></script>
 </head>
 <body class="page-{{ page }}{% if view is defined %} view-{{ view }}{% endif %}{% if g.user %} signed-in role-{{ g.user.role }}{% endif %}">
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{ session.csrf }}">{% endmacro %}
-{% macro glyph(name) %}<svg class="glyph glyph-{{ name }}" viewBox="0 0 24 24" aria-hidden="true"><use href="{{ url_for('static',filename='ui-icons.svg',v='compact3') }}#{{ name }}"></use></svg>{% endmacro %}
+{% macro glyph(name) %}<svg class="glyph glyph-{{ name }}" viewBox="0 0 24 24" aria-hidden="true"><use href="{{ url_for('static',filename='ui-icons.svg',v='polish4') }}#{{ name }}"></use></svg>{% endmacro %}
 {% set parent_url=none %}
 {% if g.user %}
   {% if page not in ['student','teacher_home'] %}{% set parent_url=url_for('home') %}{% endif %}
@@ -92,7 +92,7 @@
 <form method="post" class="stack">{{ csrf() }}<label class="check"><input type="checkbox" name="confirm" value="1" required>I understand that this account and its records will be permanently deleted.</label><div class="actions"><a class="button-link" href="{{ url_for('person_profile',uid=target.id) }}">Cancel</a><button class="danger-button">Permanently delete</button></div></form></section>
 {% elif page=='student' %}
 <div class="home-heading compact-home-head"><h1>Hi, {{ g.user.name }}.</h1>{% if home_levels %}<form method="get" class="level-picker"><label for="home-level" class="sr-only">Current level</label><select id="home-level" name="level" data-auto-submit>{% for l in home_levels %}<option {% if l==home_level %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></form>{% endif %}</div>
-<div class="quick-stats"><a href="{{ url_for('learning.leaderboard',level=home_level) if home_level else url_for('learning.leaderboard') }}">{{ glyph('streak') }}<strong>{{ home_streak }}</strong><small>day streak</small></a><a href="{{ url_for('learning.leaderboard') }}">{{ glyph('trophy') }}<strong>{{ home_xp }}</strong><small>XP</small></a><span>{{ glyph('learn') }}<strong>{{ home_studied }}/{{ home_total }}</strong><small>sets</small></span></div>
+<div class="quick-stats"><a href="{{ url_for('learning.leaderboard',level=home_level) if home_level else url_for('learning.leaderboard') }}">{{ glyph('streak') }}<strong>{{ home_streak }}</strong><small>day streak</small></a><a href="{{ url_for('learning.leaderboard') }}">{{ glyph('trophy') }}<strong>{{ home_xp }}</strong><small>XP</small></a><a href="{{ url_for('learning.leaderboard',level=home_level) if home_level else url_for('learning.leaderboard') }}" class="rank-shortcut"><strong>{{ '#' ~ home_rank if home_rank else '—' }}</strong><small>Rank</small></a></div>
 {% set urgent=notices|selectattr('priority','lt',2)|list %}
 {% if urgent %}<section class="compact-section"><div class="section-heading"><h2>Tasks <span class="mini-count">{{ urgent|length }}</span></h2><a href="{{ url_for('learning.assessments') }}">See all ›</a></div><div class="grouped compact-list">{% for n in urgent[:2] %}<a class="list-row" href="{{ n.url }}">{{ glyph("test" if n.priority==0 else "tasks") }}<span class="row-copy"><strong>{{ n.title }}</strong><small>{{ n.detail }}</small></span><span class="chev">›</span></a>{% endfor %}</div></section>{% endif %}
 <section class="welcome study-hero"><div class="welcome-copy"><small>{{ home_level or 'Japanese' }}</small><h2>{{ next_set.title.split(' · ')[0] if next_set else 'Keep learning' }}</h2>{% if next_set %}<p>{{ next_set.category }}</p>{% endif %}<a class="primary button-link" href="{{ url_for('learning.deck_detail',did=next_set.id) if next_set else url_for('learning.index') }}">{{ 'Continue learning' if next_set else 'Open Learn' }} →</a></div><div class="welcome-avatar" aria-hidden="true"><img class="learning-mascot" src="{{ url_for('static',filename='study-mascot.svg') }}" alt=""></div></section>
@@ -100,8 +100,9 @@
 {% elif page=='me' %}
 <div class="eyebrow">YOUR SPACE</div><div class="profile-heading"><span class="directory-avatar teacher-avatar" aria-hidden="true">{{ g.user.name[:1]|upper }}</span><div><h1>{{ g.user.name }}</h1><p>@{{ g.user.username }}</p></div></div>
 <section class="panel"><small>Lifetime XP</small><h2>{{ xp }} XP</h2>{% if profile_badges %}<div class="profile-badges">{% for badge in profile_badges %}<span>★ {{ badge }}</span>{% endfor %}</div>{% endif %}</section>
+{% for s in standings %}<a class="standing-row" href="{{ url_for('learning.leaderboard',level=s.level) }}"><strong>{{ s.level }}</strong><span>{{ s.current }} day streak<small>Best {{ s.best }}</small></span><span>Rank {{ '#' ~ s.rank if s.rank else '—' }}</span><span class="chev">›</span></a>{% endfor %}
 <div class="dashboard-grid">
-<a class="panel quick-card" href="{{ url_for('learning.leaderboard') }}">{{ glyph("trophy") }}<strong>Rank & streaks</strong></a>
+<a class="panel quick-card" href="{{ url_for('learning.leaderboard') }}">{{ glyph("trophy") }}<strong>Leaderboard</strong></a>
 <a class="panel quick-card" href="{{ url_for('learning.review') }}">{{ glyph("review") }}<strong>Level settings</strong></a>
 </div>
 <a class="panel tile-link" href="{{ url_for('account') }}">{{ glyph("settings") }}<span>Account & security</span><span class="arrow">›</span></a>

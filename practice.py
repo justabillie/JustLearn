@@ -50,6 +50,24 @@ def today(): return datetime.now(ZONE).date().isoformat()
 def timestamp(value):
     return datetime.fromtimestamp(value,ZONE).strftime("%d %b %Y, %H:%M") if value else "—"
 
+def streak_stats(con,student,level):
+    dates=[r[0].split(":")[-1] for r in con.execute("SELECT source_id FROM learning_xp WHERE student_id=? AND level=? AND source='daily_revision'",(student,level))]
+    days=sorted(set(datetime.fromisoformat(d).date() for d in dates))
+    best=run=0;prev=None
+    for day in days:
+        run=run+1 if prev and day-prev==timedelta(days=1) else 1
+        best=max(best,run);prev=day
+    current=run if prev and (datetime.now(ZONE).date()-prev).days in (0,1) else 0
+    return dict(current=current,best=best,days=len(days))
+
+def rank_for(con,student,level):
+    rows=con.execute("""SELECT u.id,COALESCE(SUM(x.amount),0) xp FROM users u
+      LEFT JOIN learning_xp x ON x.student_id=u.id AND x.level=?
+      WHERE u.role='student' AND u.username IS NOT NULL AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id)
+      AND EXISTS(SELECT 1 FROM enrollments e JOIN courses c ON c.id=e.course_id WHERE e.student_id=u.id AND c.level=? AND c.published=1)
+      GROUP BY u.id ORDER BY xp DESC,u.id""",(level,level)).fetchall() if level else []
+    return next((n for n,r in enumerate(rows,1) if r[0]==student),None)
+
 def register_practice(bp,db,require,deck):
     def page(view,**kw):
         return render_template("app.html",page="practice",view=view,**kw)
@@ -75,14 +93,16 @@ def register_practice(bp,db,require,deck):
         check_level(s["level"])
         if s["deck_id"]: deck(s["deck_id"])
         return s
-    def active_items(s):
+    def session_items(s, pending=True):
         return db().execute(f"""SELECT pi.*,ca.front,ca.back,ca.front_image IS NOT NULL AS has_front,
              ca.back_image IS NOT NULL AS has_back,d.title AS deck_title
              FROM practice_items pi JOIN cards ca ON ca.id=pi.card_id AND ca.deck_id=pi.deck_id
              JOIN decks d ON d.id=ca.deck_id JOIN lessons l ON l.id=d.lesson_id JOIN courses c ON c.id=l.course_id
              JOIN enrollments e ON e.course_id=c.id AND e.student_id=?
-             WHERE pi.session_id=? AND pi.answer IS NULL AND c.published=1 AND d.published=1 AND {unlocked_sql("d.id","e.student_id")} AND (NOT EXISTS(SELECT 1 FROM practice_sessions s WHERE s.id=pi.session_id AND s.kind='revision') OR COALESCE((SELECT revision FROM category_rules WHERE lesson_id=l.id),1)=1)
+             WHERE pi.session_id=? AND pi.answer IS NOT 2 AND (pi.answer IS NULL OR {int(not pending)}=1) AND c.published=1 AND d.published=1 AND {unlocked_sql("d.id","e.student_id")} AND (NOT EXISTS(SELECT 1 FROM practice_sessions s WHERE s.id=pi.session_id AND s.kind='revision') OR COALESCE((SELECT revision FROM category_rules WHERE lesson_id=l.id),1)=1)
              ORDER BY pi.position,pi.id""",(uid(),s["id"])).fetchall()
+    def active_items(s):
+        return session_items(s)
     def award(level,source,source_id,amount):
         db().execute("INSERT OR IGNORE INTO learning_xp(student_id,level,source,source_id,amount,earned_at) VALUES(?,?,?,?,?,?)",(uid(),level,source,str(source_id),amount,now()))
     def finish_if_ready(s):
@@ -187,13 +207,18 @@ def register_practice(bp,db,require,deck):
     def session_detail(sid):
         con=db();con.execute("BEGIN IMMEDIATE");s=owned_session(sid)
         finish_if_ready(s)
-        s=owned_session(sid);items=active_items(s) if not s["completed_at"] else []
+        s=owned_session(sid);items=session_items(s,False)
+        requested=request.args.get("item",type=int)
+        current=next((i for i in items if i["id"]==requested),None) if requested else next((i for i in items if i["answer"] is None),None)
+        idx=next((n for n,i in enumerate(items) if current and i["id"]==current["id"]),-1)
+        previous=items[idx-1]["id"] if idx>0 else None
+        following=items[idx+1]["id"] if 0<=idx<len(items)-1 else None
         stats=con.execute("SELECT COUNT(*) total,COALESCE(SUM(answer IN (0,1)),0) done,COALESCE(SUM(answer=1),0) known FROM practice_items WHERE session_id=?",(sid,)).fetchone()
         study_deck,study_lesson=(None,None)
         if s["deck_id"]:
             study_deck,study_lesson,_=deck(s["deck_id"])
         con.commit()
-        return page("session",practice=s,item=items[0] if items else None,stats=stats,study_deck=study_deck,study_lesson=study_lesson,next_unit=next_deck(con,s["deck_id"],uid()) if s["completed_at"] and s["deck_id"] else None)
+        return page("session",practice=s,item=current,previous=previous,following=following,card_number=idx+1,browse_count=len(items),first_item=items[0]["id"] if items else None,stats=stats,study_deck=study_deck,study_lesson=study_lesson,next_unit=next_deck(con,s["deck_id"],uid()) if s["completed_at"] and s["deck_id"] else None)
 
     @bp.post("/practice/<int:sid>/answer")
     @require("student")
@@ -202,32 +227,30 @@ def register_practice(bp,db,require,deck):
         items=active_items(s) if not s["completed_at"] else []
         item_id=request.form.get("item_id",type=int);known=request.form.get("known",type=int)
         if known not in (0,1): abort(400)
-        if items and items[0]["id"]==item_id:
-            item=items[0];ts=now()
+        item=next((i for i in items if i["id"]==item_id),None)
+        if item:
+            ts=now()
             con.execute("UPDATE practice_items SET answer=?,answered_at=? WHERE id=? AND answer IS NULL",(known,ts,item_id))
             con.execute("""INSERT INTO card_progress VALUES(?,?,?,?) ON CONFLICT(student_id,card_id)
               DO UPDATE SET known=excluded.known,reviewed_at=excluded.reviewed_at""",(uid(),item["card_id"],known,ts))
             award(s["level"],"first_card",item["card_id"],2)
-        finish_if_ready(s);con.commit()
-        return redirect(url_for("learning.session_detail",sid=sid))
+        finish_if_ready(s)
+        pending=active_items(s)
+        following=next((i for i in pending if item and i["position"]>item["position"]),None)
+        if following is None and pending: following=pending[0]
+        con.commit()
+        return redirect(url_for("learning.session_detail",sid=sid,item=following["id"]) if following else url_for("learning.session_detail",sid=sid))
 
     @bp.post("/practice/<int:sid>/shuffle")
     @require("student")
     def shuffle(sid):
         con=db();con.execute("BEGIN IMMEDIATE");s=owned_session(sid)
-        rows=list(active_items(s));RNG.shuffle(rows)
-        con.executemany("UPDATE practice_items SET position=? WHERE id=?",[(i,r["id"]) for i,r in enumerate(rows)])
+        rows=list(active_items(s));positions=sorted(r["position"] for r in rows);RNG.shuffle(rows)
+        con.executemany("UPDATE practice_items SET position=? WHERE id=?",[(pos,r["id"]) for pos,r in zip(positions,rows)])
         con.commit();return redirect(url_for("learning.session_detail",sid=sid))
 
     def streak(student,level):
-        dates=[r[0].split(":")[-1] for r in db().execute("SELECT source_id FROM learning_xp WHERE student_id=? AND level=? AND source='daily_revision'",(student,level))]
-        days=sorted(set(datetime.fromisoformat(d).date() for d in dates))
-        best=run=0;prev=None
-        for day in days:
-            run=run+1 if prev and day-prev==timedelta(days=1) else 1
-            best=max(best,run);prev=day
-        current=run if prev and (datetime.now(ZONE).date()-prev).days in (0,1) else 0
-        return dict(current=current,best=best,days=len(days))
+        return streak_stats(db(),student,level)
 
     @bp.get("/leaderboard")
     @require("student")
