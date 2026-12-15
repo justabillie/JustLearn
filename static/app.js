@@ -128,3 +128,19 @@ function themeSelects(scope=document){
 }
 document.addEventListener("pointerdown",e=>{for(const list of document.querySelectorAll(".select-menu:not([hidden])"))if(!list.parentElement.contains(e.target)){list.hidden=true;list.previousElementSibling.setAttribute("aria-expanded","false")}});
 themeSelects();
+
+const phone=document.getElementById("phone-alerts");
+if(phone){
+ const status=document.getElementById("push-status");
+ const postPush=async(path,sub)=>{const data=new FormData();data.set("csrf",document.querySelector("input[name=csrf]").value);if(sub)data.set("subscription",JSON.stringify(sub));const r=await fetch("/push/"+path,{method:"POST",body:data,credentials:"same-origin"});if(!r.ok)throw Error("Push request failed");return r.json()};
+ phone.addEventListener("click",async e=>{const action=e.target.closest("[data-push]")?.dataset.push;if(!action)return;
+ if(!window.isSecureContext||!("serviceWorker" in navigator)||!("PushManager" in window)||!("Notification" in window)){status.textContent="Use HTTPS and install JustLearn on the Home Screen on iOS.";return}
+ try{if(action==="enable"){
+ const permission=await Notification.requestPermission();if(permission!=="granted"){status.textContent="Notifications were not allowed. Check device settings.";return}
+ const reg=await navigator.serviceWorker.ready;let sub=await reg.pushManager.getSubscription();
+ if(!sub){const raw=phone.dataset.key.replace(/-/g,"+").replace(/_/g,"/");const key=Uint8Array.from(atob(raw+"=".repeat((4-raw.length%4)%4)),c=>c.charCodeAt(0));sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key})}
+ await postPush("subscribe",sub);status.textContent="Enabled on this device. Add a study reminder below.";
+ }else if(action==="test"){await postPush("test");status.textContent="Test sent. Check your device notifications."}
+ else {await postPush("disable");const reg=await navigator.serviceWorker.ready;const sub=await reg.pushManager.getSubscription();if(sub)await sub.unsubscribe();status.textContent="Phone alerts disabled."}
+ }catch{status.textContent="Could not complete the request. Check permissions and server setup."}});
+}

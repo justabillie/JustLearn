@@ -16,6 +16,7 @@ from notices import build_notices
 from points import SCHEMA as POINT_SCHEMA, initialize as init_points, state as point_state
 from reminders import SCHEMA as REMINDER_SCHEMA
 from lectures import SCHEMA as LECTURE_SCHEMA
+from phone_push import SCHEMA as PUSH_SCHEMA, register_push
 from curriculum import SCHEMA as CURRICULUM_SCHEMA, load_payload, import_curriculum, remove_test_lessons
 
 import click
@@ -108,7 +109,7 @@ def create_app(config=None):
             g.db.close()
 
     def init_db():
-        db().executescript(SCHEMA + LEARNING_SCHEMA + PRACTICE_SCHEMA + ASSESSMENT_SCHEMA + REWARD_SCHEMA + CURRICULUM_SCHEMA + POINT_SCHEMA + REMINDER_SCHEMA + LECTURE_SCHEMA)
+        db().executescript(SCHEMA + LEARNING_SCHEMA + PRACTICE_SCHEMA + ASSESSMENT_SCHEMA + REWARD_SCHEMA + CURRICULUM_SCHEMA + POINT_SCHEMA + REMINDER_SCHEMA + LECTURE_SCHEMA + PUSH_SCHEMA)
         seed_rewards(db())
         init_points(db())
         db().commit()
@@ -489,6 +490,9 @@ def create_app(config=None):
     @app.post("/logout")
     @require()
     def logout():
+        if session.get("push_id"):
+            db().execute("DELETE FROM push_subscriptions WHERE id=? AND student_id=?",(session["push_id"],g.user["id"]))
+            db().commit()
         session.clear()
         return redirect(url_for("sign_in"))
 
@@ -757,5 +761,6 @@ def create_app(config=None):
             raise click.ClickException("Owner already exists or username unavailable.")
         click.echo("Owner account created.")
 
+    register_push(app,db,require)
     register_learning(app, db, require)
     return app
