@@ -68,3 +68,42 @@ def rankings(con):
     return rows
 def rank(con,student):
     return next((r["rank"] for r in rankings(con) if r["id"]==student),None)
+
+def weekly_top_badges(con,student,asof=None,limit=12):
+    """Return completed-week Top 3 badges only when weekly XP improved.
+
+    Weeks run Monday-Sunday in Myanmar time. The top three are selected from
+    active, activated students by XP earned during that calendar week; ties
+    use the same stable student-ID ordering as the all-time leaderboard.
+    A selected student receives a badge only if their XP is positive and
+    strictly greater than their XP in the immediately preceding week.
+    """
+    asof=asof or today()
+    current_week=asof-timedelta(days=asof.weekday())
+    active={r[0] for r in con.execute("""SELECT u.id FROM users u
+        WHERE u.role='student' AND u.username IS NOT NULL
+        AND NOT EXISTS(SELECT 1 FROM archived_students a WHERE a.user_id=u.id)""")}
+    if student not in active:
+        return []
+    daily=con.execute("""SELECT student_id,date(earned_at,'unixepoch','+6 hours','+30 minutes'),SUM(amount)
+        FROM learning_xp GROUP BY 1,2""").fetchall()
+    weekly={}
+    for row in daily:
+        uid=row[0]
+        if uid not in active:
+            continue
+        day=date.fromisoformat(row[1])
+        week=day-timedelta(days=day.weekday())
+        if week>=current_week:
+            continue
+        totals=weekly.setdefault(week,{})
+        totals[uid]=totals.get(uid,0)+row[2]
+    badges=[]
+    for week in sorted(weekly):
+        totals=weekly[week]
+        previous=weekly.get(week-timedelta(days=7),{})
+        top=sorted(totals.items(),key=lambda item:(-item[1],item[0]))[:3]
+        for place,(uid,xp) in enumerate(top,1):
+            if uid==student and xp>0 and xp>previous.get(uid,0):
+                badges.append("Weekly Top "+str(place)+" · "+week.strftime("%d %b %Y"))
+    return badges[-limit:]
