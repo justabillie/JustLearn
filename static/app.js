@@ -51,7 +51,8 @@ function initForms(scope=document){
   if(msg&&!await ask(msg)){delete form.dataset.pending;return}
   submitter?.setAttribute("aria-busy","true");
   invalidatePages(true);deferLoader();
-  form.dataset.native="1";form.requestSubmit(submitter||undefined);
+  // Leave the original submit event before requesting a native submission.
+  setTimeout(()=>{if(!form.isConnected)return;form.dataset.native="1";form.requestSubmit(submitter||undefined)},0);
  });
  }
 }
