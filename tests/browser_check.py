@@ -126,6 +126,10 @@ with tempfile.TemporaryDirectory() as tmp:
                 expect(page.locator(".page-title > .back-control")).to_have_count(1)
                 expect(page.locator("header .back-control")).to_have_count(0)
                 shot("nav-"+re.sub(r"[^a-z0-9]+","-",path))
+            go("/account")
+            expect(page.locator("#choose-profile-photo")).to_be_visible()
+            expect(page.locator(".compact-profile .uploaded-avatar")).to_be_visible()
+            expect(page.locator("#photo-dialog")).to_have_count(1)
             go("/learn/")
             expect(page.locator(".dock a")).to_have_count(5)
             page.get_by_role("link",name="Review",exact=True).click()
@@ -185,6 +189,15 @@ with tempfile.TemporaryDirectory() as tmp:
             go("/account")
             expect(page.locator(".compact-profile .quiet-icon[aria-label='Sign out']")).to_have_count(1)
             expect(page.locator("#choose-profile-photo")).to_be_visible()
+            page.locator("#choose-profile-photo").click()
+            teacher_photo=Path(tmp)/"teacher-photo.png"
+            Image.new("RGB",(480,320),(90,140,190)).save(teacher_photo)
+            page.locator("#profile-photo-file").set_input_files(str(teacher_photo))
+            expect(page.locator("#photo-canvas")).to_be_visible()
+            page.locator("#apply-photo").click()
+            expect(page.locator(".compact-profile .uploaded-avatar")).to_be_visible()
+            with sqlite3.connect(db) as con:
+                assert con.execute("SELECT length(image) FROM profile_photos WHERE user_id=1").fetchone()[0]>0
             go("/learn/decks/1")
             page.evaluate("window.cardNavigationSentinel = 'same-document'")
             page.get_by_role("link",name="Next card").click()
