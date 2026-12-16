@@ -6,7 +6,28 @@ function setTheme(mode){root.dataset.theme=mode;try{localStorage.setItem("jl-the
 themeLabel();document.getElementById("theme")?.addEventListener("click",()=>setTheme(isDark()?"light":"dark"));
 document.addEventListener("click",e=>{const b=e.target.closest?.("[data-theme-choice]");if(b)setTheme(b.dataset.themeChoice)});
 window.addEventListener("storage",e=>{if(e.key==="jl-theme"&&themes.includes(e.newValue)){root.dataset.theme=e.newValue;themeLabel()}});matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change",themeLabel);
-function initCopyCode(){document.getElementById("copy-code")?.addEventListener("click",async()=>{const status=document.getElementById("copy-status");try{await navigator.clipboard.writeText(document.getElementById("activation-code").textContent);status.textContent="Copied."}catch{status.textContent="Select the code and copy manually."}})}
+function initCopyCode(){
+ const button=document.getElementById("copy-code");
+ if(!button||button.dataset.bound)return;
+ button.dataset.bound="1";
+ const original=button.textContent.trim()||"Copy code";
+ let resetTimer=0;
+ button.addEventListener("click",async()=>{
+  clearTimeout(resetTimer);
+  const code=document.getElementById("activation-code")?.textContent.trim();
+  if(!code)return;
+  try{
+   if(!navigator.clipboard?.writeText)throw Error("Clipboard unavailable");
+   await navigator.clipboard.writeText(code);
+   button.textContent="Copied";
+   button.setAttribute("aria-label","Code copied");
+  }catch{
+   button.textContent="Copy failed";
+   button.setAttribute("aria-label","Copy failed. Select the code manually.");
+  }
+  resetTimer=setTimeout(()=>{button.textContent=original;button.removeAttribute("aria-label")},1500);
+ });
+}
 const loading=document.getElementById("loading"),back=document.getElementById("back-trail").getContext("2d"),front=document.getElementById("front-trail").getContext("2d");
 let frame=0,history=[],last=0,angle=0,tilt=-.6,loadTimer=0;
 function orbit(t){
