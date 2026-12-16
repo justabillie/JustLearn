@@ -105,3 +105,14 @@ html.jl-navigating::before{content:"";position:fixed;z-index:999;top:0;left:0;he
 
 /* Already-ready pages appear immediately; do not replay the entry animation. */
 .signed-in main.jl-fast-page{animation:none}
+.list-row .directory-avatar,.enroll-row .directory-avatar{width:42px;height:42px;flex:0 0 42px}
+.course-instructor{display:flex;align-items:center;gap:8px;margin-top:5px}
+.course-teacher-avatar{width:30px;height:30px;flex:0 0 30px;border-radius:50%;object-fit:cover;background:var(--hero)}
+.course-instructor .teacher-avatar{font-size:14px}
+.course-instructor-detail{gap:10px;margin:3px 0 14px}
+.course-instructor-detail>span:last-child{display:flex;flex-direction:column;gap:1px}
+.course-instructor-detail strong{font-size:14px}
+.assessment-person{display:flex;align-items:flex-start;gap:10px}
+.assessment-person .directory-avatar{width:42px;height:42px;flex:0 0 42px}
+.assessment-person>div{min-width:0;flex:1}
+.assessment-person>div>strong{display:block}

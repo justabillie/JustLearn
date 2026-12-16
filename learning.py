@@ -105,7 +105,11 @@ def register_learning(app, db, require):
             rows=db().execute("SELECT * FROM courses WHERE ?=1 OR teacher_id=? ORDER BY level DESC,id",
                 (g.user["owner"],g.user["id"])).fetchall()
         else:
-            rows=db().execute("SELECT c.* FROM courses c JOIN enrollments e ON e.course_id=c.id WHERE e.student_id=? AND c.published=1 ORDER BY c.level DESC,c.id",(g.user["id"],)).fetchall()
+            rows=db().execute("""SELECT c.*,u.name AS teacher_name,
+                EXISTS(SELECT 1 FROM profile_photos p WHERE p.user_id=u.id) AS teacher_has_photo
+                FROM courses c JOIN enrollments e ON e.course_id=c.id
+                JOIN users u ON u.id=c.teacher_id
+                WHERE e.student_id=? AND c.published=1 ORDER BY c.level DESC,c.id""",(g.user["id"],)).fetchall()
         if g.user["role"]=="student":
             con=db();student=g.user["id"]
             counts={r["course_id"]:dict(total=r["total"],done=r["done"]) for r in con.execute("""SELECT l.course_id,COUNT(d.id) total,COUNT(sd.deck_id) done
@@ -138,10 +142,15 @@ def register_learning(app, db, require):
     @require()
     def course_detail(cid):
         c=course(cid)
+        instructor=db().execute("""SELECT u.id,u.name,u.username,
+            EXISTS(SELECT 1 FROM profile_photos p WHERE p.user_id=u.id) AS has_photo
+            FROM users u WHERE u.id=?""",(c["teacher_id"],)).fetchone()
         lessons=db().execute("SELECT l.*,COALESCE(r.kind,'flashcards') AS kind,COALESCE(r.revision,1) AS revision FROM lessons l LEFT JOIN category_rules r ON r.lesson_id=l.id WHERE l.course_id=? ORDER BY l.position",(cid,)).fetchall()
         students=[]
         if g.user["owner"]:
-            students=db().execute("""SELECT u.id,u.name,u.username,EXISTS(SELECT 1 FROM enrollments
+            students=db().execute("""SELECT u.id,u.name,u.username,
+                EXISTS(SELECT 1 FROM profile_photos p WHERE p.user_id=u.id) AS has_photo,
+                EXISTS(SELECT 1 FROM enrollments
                 WHERE student_id=u.id AND course_id=?) AS enrolled FROM users u
                 WHERE u.role='student' AND (?=1 OR u.created_by=?) AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id) ORDER BY u.name,u.id""",
                 (cid,g.user["owner"],g.user["id"])).fetchall()
@@ -151,7 +160,7 @@ def register_learning(app, db, require):
                  LEFT JOIN studied_decks sd ON sd.deck_id=d.id AND sd.student_id=?
                  WHERE l.course_id=? AND d.published=1 GROUP BY d.lesson_id""",(g.user["id"],cid)).fetchall()}
             lessons=[dict(l,**counts.get(l["id"],dict(total=0,done=0))) for l in lessons]
-        return page("course",course=c,lessons=lessons,students=students)
+        return page("course",course=c,instructor=instructor,lessons=lessons,students=students)
 
     @bp.post("/courses/<int:cid>/edit")
     @require("teacher")

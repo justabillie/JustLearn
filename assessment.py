@@ -197,7 +197,10 @@ def register_assessment(bp,db,require,course,value,image):
         e,c=exam(eid)
         if g.user["role"]=="teacher":
             questions=db().execute("SELECT id,prompt,options,correct,image IS NOT NULL AS has_image FROM questions WHERE exam_id=? ORDER BY id",(eid,)).fetchall()
-            rows=db().execute("SELECT a.*,u.name FROM attempts a JOIN users u ON u.id=a.student_id WHERE a.exam_id=? ORDER BY a.started DESC",(eid,)).fetchall()
+            rows=db().execute("""SELECT a.*,u.name,
+                EXISTS(SELECT 1 FROM profile_photos p WHERE p.user_id=u.id
+                    AND NOT EXISTS(SELECT 1 FROM archived_students x WHERE x.user_id=u.id)) AS has_photo
+                FROM attempts a JOIN users u ON u.id=a.student_id WHERE a.exam_id=? ORDER BY a.started DESC""",(eid,)).fetchall()
             return page("exam_teacher",exam=e,course=c,questions=questions,rows=rows,decode=json.loads,assessment_parent=assessment_parent("exam",e["id"],c["id"]))
         expire_student()
         rows=db().execute("SELECT * FROM attempts WHERE exam_id=? AND student_id=? ORDER BY number DESC",(eid,uid())).fetchall()
@@ -357,7 +360,10 @@ def register_assessment(bp,db,require,course,value,image):
     def assignment_detail(aid):
         a,c=assignment(aid)
         if g.user["role"]=="teacher":
-            rows=db().execute("SELECT s.*,u.name FROM submissions s JOIN users u ON u.id=s.student_id WHERE assignment_id=? ORDER BY submitted DESC",(aid,)).fetchall()
+            rows=db().execute("""SELECT s.*,u.name,
+                EXISTS(SELECT 1 FROM profile_photos p WHERE p.user_id=u.id
+                    AND NOT EXISTS(SELECT 1 FROM archived_students x WHERE x.user_id=u.id)) AS has_photo
+                FROM submissions s JOIN users u ON u.id=s.student_id WHERE assignment_id=? ORDER BY submitted DESC""",(aid,)).fetchall()
         else:
             rows=db().execute("SELECT * FROM submissions WHERE assignment_id=? AND student_id=? ORDER BY submitted DESC",(aid,uid())).fetchall()
         return page("assignment",assignment=a,course=c,rows=rows,teacher=g.user["role"]=="teacher",assessment_parent=assessment_parent("assignment",a["id"],c["id"]))

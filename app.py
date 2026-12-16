@@ -233,6 +233,7 @@ def create_app(config=None):
     def dashboard(code=None, target_name=None):
         if not g.user["owner"]: abort(403)
         rows = db().execute("""SELECT u.id,u.name,u.role,u.username,i.expires_at,i.used_at,
+                               EXISTS(SELECT 1 FROM profile_photos ph WHERE ph.user_id=u.id) AS has_photo,
                                p.status AS password_status,p.approved_at, EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id) AS archived
                                FROM users u LEFT JOIN invitations i ON i.user_id=u.id
                                LEFT JOIN password_requests p ON p.user_id=u.id
@@ -305,7 +306,10 @@ def create_app(config=None):
             pupils=[]
         else:
             courses=con.execute("SELECT * FROM courses WHERE teacher_id=? ORDER BY level DESC,id",(uid,)).fetchall()
-            pupils=con.execute("SELECT id,name,username FROM users WHERE role='student' AND created_by=? ORDER BY name",(uid,)).fetchall()
+            pupils=con.execute("""SELECT u.id,u.name,u.username,
+                EXISTS(SELECT 1 FROM profile_photos p WHERE p.user_id=u.id
+                    AND NOT EXISTS(SELECT 1 FROM archived_students a WHERE a.user_id=u.id)) AS has_photo
+                FROM users u WHERE u.role='student' AND u.created_by=? ORDER BY u.name""",(uid,)).fetchall()
             results=[];tasks=[];stats=None;xp=0
         invitation=con.execute("SELECT expires_at,used_at FROM invitations WHERE user_id=?",(uid,)).fetchone()
         person_photo=bool(not archived and u["username"] and con.execute("SELECT 1 FROM profile_photos WHERE user_id=?",(uid,)).fetchone())
@@ -358,7 +362,8 @@ def create_app(config=None):
         from flask import send_file
         import io
         row=db().execute("""SELECT p.image FROM profile_photos p JOIN users u ON u.id=p.user_id
-            WHERE u.id=? AND (u.role='student' OR u.id=? OR ?=1) AND u.username IS NOT NULL AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id)""",(uid,g.user["id"],g.user["owner"])).fetchone()
+            WHERE u.id=? AND (u.role='student' OR u.role='teacher' OR u.id=? OR ?=1)
+            AND u.username IS NOT NULL AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id)""",(uid,g.user["id"],g.user["owner"])).fetchone()
         if not row: abort(404)
         response=send_file(io.BytesIO(row[0]),mimetype="image/jpeg")
         response.headers["Cache-Control"]="private, no-store"
