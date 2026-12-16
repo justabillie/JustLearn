@@ -1,6 +1,9 @@
 import unittest
 import sqlite3
+from datetime import date,datetime
 import test_learning
+from points import ZONE
+from rewards import badges_for
 
 class RewardTests(unittest.TestCase):
     setUp=test_learning.LearningTests.setUp
@@ -47,3 +50,21 @@ class RewardTests(unittest.TestCase):
         response=self.student.get("/login").get_data(as_text=True)
         self.assertIn('data-theme="light"',response)
         self.assertLess(response.index("theme.js"),response.index("style.css"))
+
+    def test_weekly_top_badge_appears_on_student_and_teacher_profiles(self):
+        self.activate(self.student,self.invite())
+        def stamp(day):
+            return int(datetime.combine(day,datetime.min.time(),ZONE).timestamp())
+        rows=[
+            ("baseline",date(2026,11,23),10),
+            ("previous",date(2026,11,30),10),
+            ("current",date(2026,12,7),20),
+        ]
+        with sqlite3.connect(self.path) as con:
+            for source,day,xp in rows:
+                con.execute("INSERT INTO learning_xp(student_id,level,source,source_id,amount,earned_at) VALUES(2,'N5','weekly_test',?,?,?)",(source,xp,stamp(day)))
+        with self.app.app_context():
+            from app import db
+            self.assertIn("Weekly Top 1 · 07 Dec 2026",badges_for(db(),2))
+        self.assertIn(b"Weekly Top 1",self.student.get("/me").data)
+        self.assertIn(b"Weekly Top 1",self.owner.get("/people/2").data)
