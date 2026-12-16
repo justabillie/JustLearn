@@ -27,9 +27,11 @@ class PointTests(unittest.TestCase):
         con.executemany("INSERT INTO users VALUES(?,'student',?)",[(i,"student"+str(i)) for i in range(1,7)])
         def stamp(day):
             return int(datetime.combine(day,datetime.min.time(),ZONE).timestamp())
+        baseline=date(2026,11,23)
         previous=date(2026,11,30)
         current=date(2026,12,7)
-        # Previous completed week: #1 100, #2 80, #3 50.
+        # Two stable weeks establish a baseline; the following week tests growth.
+        prior=[(1,100,baseline+timedelta(days=1)),(2,80,baseline+timedelta(days=1)),(3,50,baseline+timedelta(days=1))]
         old=[(1,100,previous+timedelta(days=1)),(2,80,previous+timedelta(days=1)),(3,50,previous+timedelta(days=1))]
         # Current completed week: #1 unchanged, #3 improves, #2 declines.
         # #4 improves but is outside the top three; #5 earns zero.
@@ -37,7 +39,7 @@ class PointTests(unittest.TestCase):
              (3,70,current+timedelta(days=1)),(4,40,current+timedelta(days=1))]
         # Current, unfinished week must not be awarded early.
         unfinished=[(6,500,date(2026,12,15))]
-        for student,xp,day in old+new+unfinished:
+        for student,xp,day in prior+old+new+unfinished:
             con.execute("INSERT INTO learning_xp VALUES(?,?,?)",(student,xp,stamp(day)))
         asof=date(2026,12,16)
         self.assertEqual(weekly_top_badges(con,3,asof),["Weekly Top 2 · 07 Dec 2026"])
