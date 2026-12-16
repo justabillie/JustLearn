@@ -263,7 +263,8 @@ function cacheable(href){
  if(u.pathname==="/")return q.every(k=>k==="level");
  if(u.pathname==="/learn/")return q.every(k=>k==="tab")&&(!u.searchParams.has("tab")||["review","lessons"].includes(u.searchParams.get("tab")));
  if(u.pathname==="/learn/assessments")return q.every(k=>k==="tab")&&(!u.searchParams.has("tab")||["tests","tasks"].includes(u.searchParams.get("tab")));
- if(["/me","/learn/leaderboard","/learn/review"].includes(u.pathname))return !u.search;
+ if(["/me","/people","/learn/leaderboard","/learn/review"].includes(u.pathname))return !u.search;
+ if(/^\/learn\/(courses|lessons)\/\d+$/.test(u.pathname))return !u.search;
  return false;
 }
 function capturePage(doc){
@@ -318,7 +319,8 @@ function scheduleWarm(){
  const epoch=warmEpoch;
  warmTimer=setTimeout(async()=>{
   const urls=[...document.querySelectorAll("nav.dock a,.learn-tabs a,.assessment-tabs a")].map(a=>a.href).filter(cacheable);
-  const unique=[...new Set(urls)].filter(u=>pageKey(u)!==pageKey(renderedUrl));
+  const nearby=[...document.querySelectorAll("main a[href]")].map(a=>a.href).filter(u=>cacheable(u)&&/\/learn\/(courses|lessons)\/\d+$/.test(new URL(u).pathname)).slice(0,3);
+  const unique=[...new Set([...urls,...nearby])].filter(u=>pageKey(u)!==pageKey(renderedUrl));
   for(let i=0;i<unique.length;i+=2){
    if(epoch!==warmEpoch||document.hidden||navController||practiceBusy)return;
    await Promise.all(unique.slice(i,i+2).map(warmPage));
