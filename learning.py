@@ -77,6 +77,22 @@ def register_learning(app, db, require):
         if len(v)>limit or (required and not v): raise ValueError("Please enter valid "+name+".")
         return v
 
+    def lesson_has_history(con, lid):
+        return bool(con.execute("""SELECT 1 FROM practice_sessions s
+            JOIN decks d ON d.id=s.deck_id WHERE d.lesson_id=?
+            UNION ALL SELECT 1 FROM practice_items i
+            JOIN decks d ON d.id=i.deck_id WHERE d.lesson_id=?
+            UNION ALL SELECT 1 FROM card_progress p
+            JOIN cards c ON c.id=p.card_id JOIN decks d ON d.id=c.deck_id WHERE d.lesson_id=?
+            UNION ALL SELECT 1 FROM studied_decks s
+            JOIN decks d ON d.id=s.deck_id WHERE d.lesson_id=?
+            UNION ALL SELECT 1 FROM attempts a
+            JOIN exam_categories ec ON ec.exam_id=a.exam_id WHERE ec.lesson_id=?
+            UNION ALL SELECT 1 FROM submissions s
+            JOIN assignment_categories ac ON ac.assignment_id=s.assignment_id WHERE ac.lesson_id=?
+            UNION ALL SELECT 1 FROM lecture_completions p
+            JOIN lectures a ON a.id=p.lecture_id WHERE a.lesson_id=? LIMIT 1""",(lid,)*7).fetchone())
+
     def image(side, old=None):
         upload=request.files.get(side+"_image")
         if upload and upload.filename:
@@ -309,6 +325,45 @@ def register_learning(app, db, require):
             con.execute("INSERT INTO category_rules VALUES(?,?,?) ON CONFLICT(lesson_id) DO UPDATE SET revision=excluded.revision",(lid,kind,int(kind=="flashcards" and request.form.get("revision")=="1")))
         con.commit()
         return redirect(url_for("learning.lesson_detail",lid=lid))
+
+    @bp.post("/lessons/<int:lid>/delete")
+    @require("teacher")
+    def delete_lesson(lid):
+        con=db();con.execute("BEGIN IMMEDIATE")
+        l,c=lesson(lid,True)
+        if lesson_has_history(con,lid):
+            con.rollback()
+            flash("This category has learner activity and cannot be deleted. Unpublish the course to preserve its records.")
+            return redirect(url_for("learning.course_detail",cid=c["id"]))
+
+        exam_ids=[r[0] for r in con.execute("SELECT exam_id FROM exam_categories WHERE lesson_id=?",(lid,)).fetchall()]
+        assignment_ids=[r[0] for r in con.execute("SELECT assignment_id FROM assignment_categories WHERE lesson_id=?",(lid,)).fetchall()]
+        for eid in exam_ids:
+            con.execute("DELETE FROM questions WHERE exam_id=?",(eid,))
+            con.execute("DELETE FROM exam_policy WHERE exam_id=?",(eid,))
+            con.execute("DELETE FROM attempt_feedback WHERE attempt_id IN (SELECT id FROM attempts WHERE exam_id=?)",(eid,))
+            con.execute("DELETE FROM attempts WHERE exam_id=?",(eid,))
+            con.execute("DELETE FROM exam_categories WHERE exam_id=?",(eid,))
+            con.execute("DELETE FROM exams WHERE id=?",(eid,))
+        for aid in assignment_ids:
+            con.execute("DELETE FROM submissions WHERE assignment_id=?",(aid,))
+            con.execute("DELETE FROM assignment_categories WHERE assignment_id=?",(aid,))
+            con.execute("DELETE FROM assignments WHERE id=?",(aid,))
+        con.execute("DELETE FROM lecture_completions WHERE lecture_id IN (SELECT id FROM lectures WHERE lesson_id=?)",(lid,))
+        con.execute("DELETE FROM lecture_blocks WHERE lecture_id IN (SELECT id FROM lectures WHERE lesson_id=?)",(lid,))
+        con.execute("DELETE FROM lectures WHERE lesson_id=?",(lid,))
+        con.execute("DELETE FROM practice_items WHERE deck_id IN (SELECT id FROM decks WHERE lesson_id=?)",(lid,))
+        con.execute("DELETE FROM practice_sessions WHERE deck_id IN (SELECT id FROM decks WHERE lesson_id=?)",(lid,))
+        con.execute("DELETE FROM studied_decks WHERE deck_id IN (SELECT id FROM decks WHERE lesson_id=?)",(lid,))
+        con.execute("DELETE FROM card_progress WHERE card_id IN (SELECT c.id FROM cards c JOIN decks d ON d.id=c.deck_id WHERE d.lesson_id=?)",(lid,))
+        con.execute("DELETE FROM cards WHERE deck_id IN (SELECT id FROM decks WHERE lesson_id=?)",(lid,))
+        con.execute("DELETE FROM deck_sequence WHERE lesson_id=?",(lid,))
+        con.execute("DELETE FROM decks WHERE lesson_id=?",(lid,))
+        con.execute("DELETE FROM curriculum_tracks WHERE lesson_id=?",(lid,))
+        con.execute("DELETE FROM category_rules WHERE lesson_id=?",(lid,))
+        con.execute("DELETE FROM lessons WHERE id=?",(lid,))
+        con.commit();flash("Category deleted.")
+        return redirect(url_for("learning.course_detail",cid=c["id"]))
 
     @bp.post("/lessons/<int:lid>/decks")
     @require("teacher")
