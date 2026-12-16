@@ -42,7 +42,7 @@ class PointTests(unittest.TestCase):
         for student,xp,day in prior+old+new+unfinished:
             con.execute("INSERT INTO learning_xp VALUES(?,?,?)",(student,xp,stamp(day)))
         asof=date(2026,12,16)
-        self.assertEqual(weekly_top_badges(con,3,asof),["Weekly Top 2 · 07 Dec 2026"])
+        self.assertEqual(weekly_top_badges(con,3,asof),["Weekly Top 3 · 23 Nov 2026","Weekly Top 2 · 07 Dec 2026"])
         self.assertEqual(weekly_top_badges(con,1,asof),[])
         self.assertEqual(weekly_top_badges(con,2,asof),[])
         self.assertEqual(weekly_top_badges(con,4,asof),[])
