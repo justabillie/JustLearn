@@ -99,19 +99,21 @@ def register_learning(app, db, require):
     @bp.get("/")
     @require()
     def index():
+        if g.user["role"]=="student" and request.args.get("tab")=="review":
+            return review_view()
         if g.user["role"]=="teacher":
             rows=db().execute("SELECT * FROM courses WHERE ?=1 OR teacher_id=? ORDER BY level DESC,id",
                 (g.user["owner"],g.user["id"])).fetchall()
         else:
             rows=db().execute("SELECT c.* FROM courses c JOIN enrollments e ON e.course_id=c.id WHERE e.student_id=? AND c.published=1 ORDER BY c.level DESC,c.id",(g.user["id"],)).fetchall()
         if g.user["role"]=="student":
-            if request.args.get("tab")=="review":
-                return review_view()
             con=db();student=g.user["id"]
-            rows=[dict(c,**dict(con.execute("""SELECT COUNT(d.id) total,COUNT(sd.deck_id) done
-                FROM lessons l JOIN decks d ON d.lesson_id=l.id AND d.published=1
+            counts={r["course_id"]:dict(total=r["total"],done=r["done"]) for r in con.execute("""SELECT l.course_id,COUNT(d.id) total,COUNT(sd.deck_id) done
+                FROM lessons l JOIN enrollments e ON e.course_id=l.course_id AND e.student_id=?
+                JOIN decks d ON d.lesson_id=l.id AND d.published=1
                 LEFT JOIN studied_decks sd ON sd.deck_id=d.id AND sd.student_id=?
-                WHERE l.course_id=?""",(student,c["id"])).fetchone())) for c in rows]
+                GROUP BY l.course_id""",(student,student)).fetchall()}
+            rows=[dict(c,**counts.get(c["id"],dict(total=0,done=0))) for c in rows]
         return page("index",courses=rows)
 
     @bp.post("/courses")
@@ -144,9 +146,11 @@ def register_learning(app, db, require):
                 WHERE u.role='student' AND (?=1 OR u.created_by=?) AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id) ORDER BY u.name,u.id""",
                 (cid,g.user["owner"],g.user["id"])).fetchall()
         if g.user["role"]=="student":
-            lessons=[dict(l,**dict(db().execute("""SELECT COUNT(d.id) total,COUNT(sd.deck_id) done
-                 FROM decks d LEFT JOIN studied_decks sd ON sd.deck_id=d.id AND sd.student_id=?
-                 WHERE d.lesson_id=? AND d.published=1""",(g.user["id"],l["id"])).fetchone())) for l in lessons]
+            counts={r["lesson_id"]:dict(total=r["total"],done=r["done"]) for r in db().execute("""SELECT d.lesson_id,COUNT(d.id) total,COUNT(sd.deck_id) done
+                 FROM decks d JOIN lessons l ON l.id=d.lesson_id
+                 LEFT JOIN studied_decks sd ON sd.deck_id=d.id AND sd.student_id=?
+                 WHERE l.course_id=? AND d.published=1 GROUP BY d.lesson_id""",(g.user["id"],cid)).fetchall()}
+            lessons=[dict(l,**counts.get(l["id"],dict(total=0,done=0))) for l in lessons]
         return page("course",course=c,lessons=lessons,students=students)
 
     @bp.post("/courses/<int:cid>/edit")
