@@ -1,4 +1,6 @@
 import os
+import re
+import secrets
 import sqlite3
 import tempfile
 import unittest
@@ -58,3 +60,17 @@ class PostgresSmoke(unittest.TestCase):
             owner=login("owner","owner123")
             for path in ("/people","/people/2","/learn/activity/2","/learn/decks/1"):
                 self.assertEqual(owner.get(path).status_code,200,path)
+            def post(client,path,**data):
+                with client.session_transaction() as session:
+                    csrf=session["csrf"]
+                return client.post(path,data={**data,"csrf":csrf})
+            invited=post(owner,"/people",name="New Hosted Learner",role="student",person_token=secrets.token_urlsafe(24))
+            self.assertEqual(invited.status_code,200,invited.get_data(as_text=True))
+            match=re.search(r'<output id="activation-code">([^<]+)</output>',invited.get_data(as_text=True))
+            self.assertIsNotNone(match,"Hosted invitation should render an activation code")
+            code=match.group(1)
+            new_student=hosted.test_client()
+            new_student.get("/activate")
+            activated=post(new_student,"/activate",code=code,username="newlearner",password="newstudy123",confirm="newstudy123")
+            self.assertEqual(activated.status_code,302,activated.get_data(as_text=True))
+            self.assertEqual(new_student.get("/").status_code,200,"Activated student should reach the home page")
