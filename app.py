@@ -222,6 +222,14 @@ def create_app(config=None):
           WHERE p.status='pending' AND u.owner=0 AND (?=1 OR (u.created_by=? AND u.role='student'))
           AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id)""",(g.user["owner"],g.user["id"])).fetchone()[0]
 
+    def current_student_numbers(con):
+        # Display-only roster positions. Internal user IDs remain stable and are
+        # never reused, even after deletion; they are not student-facing numbers.
+        current=con.execute("""SELECT id FROM users WHERE role='student'
+            AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=users.id)
+            ORDER BY id DESC""").fetchall()
+        return {row["id"]:n for n,row in enumerate(current,1)}
+
     def dashboard(code=None, target_name=None):
         if not g.user["owner"]: abort(403)
         rows = db().execute("""SELECT u.id,u.name,u.role,u.username,i.expires_at,i.used_at,
@@ -230,7 +238,13 @@ def create_app(config=None):
                                LEFT JOIN password_requests p ON p.user_id=u.id
                                WHERE u.owner=0 AND (?=1 OR (u.created_by=? AND u.role='student'))
                                ORDER BY u.id DESC""",(g.user["owner"],g.user["id"])).fetchall()
-        return render_template("app.html", page="teacher", users=rows, code=code,
+        numbers=current_student_numbers(db())
+        users=[]
+        for row in rows:
+            person=dict(row)
+            person["student_number"]=numbers.get(person["id"])
+            users.append(person)
+        return render_template("app.html", page="teacher", users=users, code=code,
                                target_name=target_name, now=now(), person_token=secrets.token_urlsafe(24))
 
     @app.get("/")
@@ -295,7 +309,8 @@ def create_app(config=None):
             results=[];tasks=[];stats=None;xp=0
         invitation=con.execute("SELECT expires_at,used_at FROM invitations WHERE user_id=?",(uid,)).fetchone()
         person_photo=bool(not archived and u["username"] and con.execute("SELECT 1 FROM profile_photos WHERE user_id=?",(uid,)).fetchone())
-        return render_template("app.html",page="person_profile",person=u,person_photo=person_photo,archived=archived,password_request=password,profile_badges=badges_for(con,uid) if u["role"]=="student" else [],courses=courses,results=results,tasks=tasks,stats=stats,xp=xp,pupils=pupils,code=code,reset_code=reset_code,invitation=invitation,profile_now=now())
+        student_number=current_student_numbers(con).get(uid) if u["role"]=="student" and not archived else None
+        return render_template("app.html",page="person_profile",person=u,student_number=student_number,person_photo=person_photo,archived=archived,password_request=password,profile_badges=badges_for(con,uid) if u["role"]=="student" else [],courses=courses,results=results,tasks=tasks,stats=stats,xp=xp,pupils=pupils,code=code,reset_code=reset_code,invitation=invitation,profile_now=now())
 
     @app.get("/me")
     @require("student")
@@ -401,28 +416,39 @@ def create_app(config=None):
                 digest=code_digest(code)
                 hashed=generate_password_hash(password)
                 con=db()
-                con.execute("BEGIN IMMEDIATE")
-                invite=con.execute("""SELECT i.user_id FROM invitations i JOIN users u ON u.id=i.user_id
-                    WHERE digest=? AND used_at IS NULL AND expires_at>? AND u.username IS NULL AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id)""",
-                    (digest,now())).fetchone()
-                if not invite:
-                    con.rollback()
-                    flash("Invalid, expired or already used activation code.")
-                else:
-                    try:
+                activated_user=None
+                try:
+                    con.execute("BEGIN IMMEDIATE")
+                    invite=con.execute("""SELECT i.user_id FROM invitations i JOIN users u ON u.id=i.user_id
+                        WHERE digest=? AND used_at IS NULL AND expires_at>? AND u.username IS NULL AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id)""",
+                        (digest,now())).fetchone()
+                    if not invite:
+                        con.rollback()
+                        flash("Invalid, expired or already used activation code.")
+                    else:
                         uid=invite["user_id"]
                         con.execute("UPDATE users SET username=?,password_hash=? WHERE id=?",
                                     (username,hashed,uid))
                         con.execute("UPDATE invitations SET used_at=? WHERE user_id=?",(now(),uid))
                         audit("activated",uid,uid)
+                        # Read the complete user record before committing. If any
+                        # activation step fails, the invitation remains reusable.
+                        activated_user=con.execute("SELECT * FROM users WHERE id=?",(uid,)).fetchone()
+                        if not activated_user:
+                            raise RuntimeError("Activated account could not be reloaded")
                         con.commit()
-                    except sqlite3.IntegrityError:
-                        con.rollback()
-                        flash("Username unavailable. Choose another.")
-                    else:
-                        user=con.execute("SELECT * FROM users WHERE id=?",(uid,)).fetchone()
-                        login(user)
-                        return redirect(url_for("home"))
+                except sqlite3.IntegrityError:
+                    con.rollback()
+                    activated_user=None
+                    flash("Username unavailable. Choose another.")
+                except Exception:
+                    con.rollback()
+                    activated_user=None
+                    app.logger.exception("JustLearn activation transaction failed")
+                    flash("A temporary server error interrupted activation. Please try again. Ask your teacher to check your account status before generating a new code.")
+                if activated_user:
+                    login(activated_user)
+                    return redirect(url_for("home"))
         return render_template("app.html",page="activate")
 
     @app.post("/account/username")
@@ -642,7 +668,8 @@ def create_app(config=None):
         if target["role"]!="student":
             abort(403)
         if request.method=="GET":
-            return render_template("app.html",page="delete_student",target=target)
+            student_number=current_student_numbers(con).get(uid) if target["role"]=="student" and not con.execute("SELECT 1 FROM archived_students WHERE user_id=?",(uid,)).fetchone() else None
+            return render_template("app.html",page="delete_student",target=target,student_number=student_number)
         if request.form.get("confirm")!="1":
             abort(400)
         purge_student(con,uid)
