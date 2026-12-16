@@ -10,7 +10,7 @@
 <link rel="icon" href="{{ url_for('static',filename='logo-crisp.svg') }}" type="image/svg+xml">
 <script src="{{ url_for('static',filename='theme.js') }}"></script>
 <link rel="stylesheet" href="{{ url_for('static',filename='style.css',v='navigation17') }}">
-<script src="{{ url_for('static',filename='app.js',v='navigation17') }}" defer></script>
+<script src="{{ url_for('static',filename='app.js',v='activation18') }}" defer></script>
 </head>
 <body class="page-{{ page }}{% if view is defined %} view-{{ view }}{% endif %}{% if g.user %} signed-in role-{{ g.user.role }}{% endif %}"{% if g.user %} data-nav-scope="{{ g.user.id }}:{{ session.version }}"{% endif %}>
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{ session.csrf }}">{% endmacro %}
