@@ -149,6 +149,24 @@ class AuthTests(unittest.TestCase):
         self.assertIn(b"Username unavailable",self.activate(self.student,code,"owner").data)
         self.assertEqual(self.activate(self.student,code).status_code,302)
 
+    def test_student_numbers_ignore_retired_global_user_ids(self):
+        # Owner is ID 1; create a student at ID 2, retire ID 3, then create ID 4.
+        first=self.invite()
+        self.assertEqual(self.activate(self.student,first).status_code,302)
+        temporary=self.post(self.owner,"/people",name="Temporary Student",role="student")
+        self.assertEqual(temporary.status_code,200)
+        self.assertEqual(self.post(self.owner,"/people/3/delete",confirm="1").status_code,302)
+        pending=self.post(self.owner,"/people",name="New Student",role="student")
+        self.assertEqual(pending.status_code,200)
+        listing=self.owner.get("/people").get_data(as_text=True)
+        self.assertIn("Student #1",listing)
+        self.assertIn("Student #2",listing)
+        self.assertNotIn("Student #3",listing)
+        self.assertNotIn("· #4",listing)
+        self.assertNotIn("· #2",listing)
+        self.assertIn("Student #1",self.owner.get("/people/4").get_data(as_text=True))
+        self.assertIn("Student #2",self.owner.get("/people/2").get_data(as_text=True))
+
 if __name__=="__main__":
     unittest.main()
 
