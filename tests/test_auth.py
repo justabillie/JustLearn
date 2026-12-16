@@ -167,8 +167,39 @@ class AuthTests(unittest.TestCase):
         self.assertIn("Student #1",self.owner.get("/people/4").get_data(as_text=True))
         self.assertIn("Student #2",self.owner.get("/people/2").get_data(as_text=True))
 
-if __name__=="__main__":
-    unittest.main()
+    def test_profile_photo_upload_and_preview_policy(self):
+        import io
+        from PIL import Image
+        self.activate(self.student,self.invite())
+        policy=self.student.get("/me").headers["Content-Security-Policy"]
+        self.assertIn("blob:",next(x for x in policy.split(";") if x.strip().startswith("img-src")))
+        self.assertNotIn("blob:",next(x for x in policy.split(";") if x.strip().startswith("script-src")))
+        data=io.BytesIO()
+        Image.new("RGB",(480,320),(36,120,190)).save(data,format="PNG")
+        data.seek(0)
+        self.assertIn(b'id="choose-profile-photo"',self.student.get("/account").data)
+        response=self.post(self.student,"/me/photo",photo=(data,"profile.png"),return_to="/account")
+        self.assertEqual(response.status_code,302)
+        self.assertEqual(response.location,"/account")
+        r=self.student.get("/profile-photo/2")
+        self.assertEqual(r.status_code,200)
+        self.assertEqual(r.mimetype,"image/jpeg")
+        self.assertIn("no-store",r.headers["Cache-Control"])
+        with Image.open(io.BytesIO(r.data)) as im:
+            self.assertEqual(im.size,(320,320))
+        self.post(self.student,"/me/photo",photo=(io.BytesIO(b"invalid"),"bad.png"),return_to="/account")
+        self.assertEqual(self.student.get("/profile-photo/2").data,r.data)
+        # Teachers use the same crop/upload endpoint and editor on Account.
+        teacher_page=self.owner.get("/account").data
+        self.assertIn(b'id="choose-profile-photo"',teacher_page)
+        teacher_image=io.BytesIO()
+        Image.new("RGB",(320,320),(90,140,190)).save(teacher_image,format="PNG")
+        teacher_image.seek(0)
+        saved=self.post(self.owner,"/me/photo",photo=(teacher_image,"teacher.png"),return_to="/account")
+        self.assertEqual(saved.status_code,302)
+        self.assertEqual(saved.location,"/account")
+        self.assertEqual(self.owner.get("/profile-photo/1").status_code,200)
+        self.assertIn(b'uploaded-avatar',self.owner.get("/account").data)
 
 
     def test_profile_photo_upload_and_preview_policy(self):
