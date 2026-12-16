@@ -96,7 +96,7 @@ function replaceCardPage(doc,url,direction="next",updateHeader=false){
  const scroll=window.scrollY;
  old.replaceWith(next);
  document.body.className=doc.body.className;
- window.history.replaceState(window.history.state,"",url);
+ window.history.replaceState(window.history.state,"",url);renderedUrl=location.href;
  if(updateHeader){
   const bell=doc.querySelector(".header-tools .bell"),existing=document.querySelector(".header-tools .bell");
   if(bell&&existing)existing.replaceWith(bell);
@@ -251,7 +251,7 @@ d.addEventListener("close",()=>{points.clear();img=null;stage.hidden=tools.hidde
 /* Signed-in navigation: retain the app shell, fetch authoritative HTML, and
    initialize only the newly mounted content. No authenticated page snapshots. */
 const navSession=String(Date.now())+Math.random();
-let navController=null,navGeneration=0,scrollFrame=0;
+let navController=null,navGeneration=0,scrollTimer=0,renderedUrl=location.href;
 function canSoftNavigate(){
  return document.body.classList.contains("signed-in")&&!practiceBusy&&!document.querySelector("form[data-pending]")&&!sheet?.open;
 }
@@ -261,7 +261,7 @@ function initPage(){
 }
 function saveScroll(){
  if(window.history.state?.jlNav===navSession){
-  window.history.replaceState({...window.history.state,jlScroll:window.scrollY},"");
+  if(window.history.state.jlScroll!==window.scrollY){try{window.history.replaceState({...window.history.state,jlScroll:window.scrollY},"")}catch{}}
  }
 }
 function roleOf(body){return [...body.classList].find(c=>c.startsWith("role-"))}
@@ -280,7 +280,7 @@ async function softNavigate(href,{pop=false,scroll=0}={}){
  const url=new URL(href,location.href);
  if(url.origin!==location.origin)return;
  if(!pop)saveScroll();
- if(!pop&&url.href===location.href&&!navController)return;
+ if(!pop&&url.href===renderedUrl&&!navController)return;
  navController?.abort();
  const controller=new AbortController(),generation=++navGeneration;
  navController=controller;
@@ -306,12 +306,14 @@ async function softNavigate(href,{pop=false,scroll=0}={}){
   document.title=doc.title;
   updateShell(doc);
   old.replaceWith(next);
+  renderedUrl=location.href;
   initPage();
   if(!pop&&finalUrl.hash){let target;try{target=document.getElementById(decodeURIComponent(finalUrl.hash.slice(1)))}catch{}if(target)target.scrollIntoView();else window.scrollTo(0,0)}
   else window.scrollTo(0,pop?scroll:0);
  }catch(error){
   if(generation!==navGeneration||error.name==="AbortError")return;
-  fallback(url.href);
+  if(pop||location.href!==renderedUrl){fallback(url.href);return}
+  const main=document.querySelector("main");if(main){let notice=main.querySelector("[data-nav-error]");if(!notice){notice=document.createElement("p");notice.className="message";notice.dataset.navError="1";notice.setAttribute("role","alert");main.prepend(notice)}notice.textContent="Could not open the page. Check your connection and try again."}
  }finally{
   clearTimeout(progress);
   if(generation===navGeneration){navController=null;root.classList.remove("jl-navigating");if(document.querySelector("a.card-nav"))prefetchCards()}
@@ -321,7 +323,7 @@ initPage();
 if(document.body.classList.contains("signed-in")){
  window.history.replaceState({...window.history.state,jlNav:navSession,jlScroll:window.scrollY},"");
  if("scrollRestoration" in window.history)window.history.scrollRestoration="manual";
- window.addEventListener("scroll",()=>{if(scrollFrame)return;const href=location.href;scrollFrame=requestAnimationFrame(()=>{scrollFrame=0;if(location.href===href&&!navController)saveScroll()})},{passive:true});
+ window.addEventListener("scroll",()=>{if(scrollTimer)return;const href=location.href;scrollTimer=setTimeout(()=>{scrollTimer=0;if(location.href===href&&!navController)saveScroll()},300)},{passive:true});
  window.addEventListener("popstate",e=>{
   if(e.state?.jlNav!==navSession||!canSoftNavigate()){location.reload();return}
   softNavigate(location.href,{pop:true,scroll:e.state.jlScroll||0});
@@ -333,7 +335,7 @@ document.addEventListener("click",event=>{
  const url=new URL(link.href,location.href);
  if(url.origin!==location.origin||!["http:","https:"].includes(url.protocol))return;
  if(url.pathname===location.pathname&&url.search===location.search){
-  if(!url.hash&&canSoftNavigate()){event.preventDefault();if(navController){++navGeneration;navController.abort();navController=null;root.classList.remove("jl-navigating")}}
+  if(!url.hash&&canSoftNavigate()){event.preventDefault();if(navController&&location.href!==renderedUrl){softNavigate(url.href,{pop:true,scroll:window.history.state?.jlScroll||0});return}if(navController){++navGeneration;navController.abort();navController=null;root.classList.remove("jl-navigating");prefetchCards()}}
   return;
  }
  if(!canSoftNavigate()){root.classList.add("jl-navigating");return}
