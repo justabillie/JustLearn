@@ -2,6 +2,7 @@
 import time
 from secrets import choice as choose_starter
 from flask import abort, flash, g, redirect, render_template, request, url_for
+from points import weekly_top_badges
 
 SCHEMA="""
 CREATE TABLE IF NOT EXISTS avatar_appearance (
@@ -122,6 +123,7 @@ def badges_for(con,student_id):
     if xp>=250: badges.append("Dedicated learner")
     if xp>=1000: badges.append("Learning star")
     if con.execute("SELECT 1 FROM pet_progress WHERE student_id=? AND affection>=80",(student_id,)).fetchone(): badges.append("Companion friend")
+    badges.extend(weekly_top_badges(con,student_id))
     return badges
 
 CATALOG=[
