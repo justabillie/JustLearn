@@ -63,6 +63,24 @@ with tempfile.TemporaryDirectory() as tmp:
             expect(page.get_by_text("Lesson 1 quiz",exact=True)).to_be_visible()
             expect(page.get_by_text("Writing practice",exact=True)).to_be_visible()
             shot("02-student-home-light",True)
+            # A warm dock destination must switch in the same JavaScript turn,
+            # without waiting for a network response or replacing the app shell.
+            page.evaluate("window.fastNavHeader = document.querySelector('.top'); window.fastNavDock = document.querySelector('.dock')")
+            page.wait_for_function("getPageEntry(new URL('/learn/',location.href).href)?.page",timeout=15000)
+            assert page.evaluate("""() => {
+                document.querySelector('.dock a[href="/learn/"]').click();
+                return location.pathname==='/learn/' &&
+                    document.body.classList.contains('page-learning') &&
+                    document.querySelector('main').classList.contains('jl-fast-page') &&
+                    document.querySelector('.top')===window.fastNavHeader &&
+                    document.querySelector('.dock')===window.fastNavDock;
+            }"""), "warm Learn navigation must render synchronously"
+            assert page.evaluate("""() => {
+                document.querySelector('.dock a[href="/"]').click();
+                return location.pathname==='/' && document.body.classList.contains('page-student');
+            }"""), "warm Home navigation must render synchronously"
+            page.evaluate("invalidatePages()")
+            assert page.evaluate("pageCache.size") == 0
             go("/me")
             page.locator("#choose-profile-photo").click()
             sample=Path(tmp)/"photo.png"
