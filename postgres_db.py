@@ -19,7 +19,14 @@ def translate(sql, returning=False):
     if ignore:sql=re.sub(r"^INSERT\s+OR\s+IGNORE","INSERT",sql,flags=re.I)
     sql=DATE.sub(lambda m:"to_char(to_timestamp("+m[1]+") AT TIME ZONE 'Asia/Yangon','YYYY-MM-DD')",sql)
     sql=re.sub(r"\bIS NOT 2\b","IS DISTINCT FROM 2",sql)
-    sql=re.sub(r"\busername\s*=\s*\?","lower(username)=lower(?)",sql,flags=re.I)
+    # Apply case-insensitive username matching only to predicates. Rewriting
+    # UPDATE ... SET username=? would produce invalid PostgreSQL assignment
+    # syntax (SET lower(username)=...).
+    where=re.search(r"\bWHERE\b",sql,re.I)
+    if where:
+        head,tail=sql[:where.start()],sql[where.start():]
+        tail=re.sub(r"\busername\s*=\s*\?","lower(username)=lower(?)",tail,flags=re.I)
+        sql=head+tail
     # SQLite allows SUM(boolean); PostgreSQL does not.
     sql=re.sub(r"SUM\(((?:\w+\.)?answer\s*(?:IN\s*\(0,1\)|=\s*1))\)",r"SUM((\1)::integer)",sql,flags=re.I)
     # An untyped NULL placeholder has no inferable type in PostgreSQL.
