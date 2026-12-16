@@ -5,8 +5,10 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from datetime import date,datetime,timedelta
 from app import create_app
-from postgres_db import translate,Row
+from postgres_db import translate,Row,Postgres
+from points import weekly_top_badges,ZONE
 from migrate_postgres import migrate
 
 class TranslationTests(unittest.TestCase):
@@ -79,3 +81,15 @@ class PostgresSmoke(unittest.TestCase):
             activated=post(new_student,"/activate",code=code,username="newlearner",password="newstudy123",confirm="newstudy123")
             self.assertEqual(activated.status_code,302,activated.get_data(as_text=True))
             self.assertEqual(new_student.get("/").status_code,200,"Activated student should reach the home page")
+            scores=Postgres(url)
+            def stamp(day):
+                return int(datetime.combine(day,datetime.min.time(),ZONE).timestamp())
+            baseline=date(2026,11,23)
+            previous=date(2026,11,30)
+            current=date(2026,12,7)
+            for source_id,day,xp in (("base",baseline,10),("previous",previous,10),("current",current,20)):
+                scores.execute("INSERT INTO learning_xp(student_id,level,source,source_id,amount,earned_at) VALUES(2,'N5','weekly_test',?,?,?)",(source_id,xp,stamp(day)))
+            scores.commit()
+            badges=weekly_top_badges(scores,2,date(2026,12,16))
+            self.assertEqual(badges[-1],"Weekly Top 1 · 07 Dec 2026")
+            scores.close()
