@@ -327,6 +327,12 @@ def create_app(config=None):
         import io
         from PIL import Image,ImageOps
         con=db()
+        allowed_returns={url_for("account")}
+        if g.user["role"]=="student":
+            allowed_returns.add(url_for("me"))
+        return_to=request.form.get("return_to","")
+        if return_to not in allowed_returns:
+            return_to=url_for("me" if g.user["role"]=="student" else "account")
         if request.form.get("remove")=="1":
             con.execute("DELETE FROM profile_photos WHERE user_id=?",(g.user["id"],))
         else:
@@ -342,9 +348,9 @@ def create_app(config=None):
                 con.execute("INSERT INTO profile_photos VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET image=excluded.image",(g.user["id"],out.getvalue()))
             except (ValueError,OSError,Image.DecompressionBombError):
                 flash("Choose a PNG, JPEG or WebP under 2 MB.")
-                return redirect(url_for("me" if g.user["role"]=="student" else "account"))
+                return redirect(return_to)
         con.commit()
-        return redirect(url_for("me" if g.user["role"]=="student" else "account"))
+        return redirect(return_to)
 
     @app.get("/profile-photo/<int:uid>")
     @require()
