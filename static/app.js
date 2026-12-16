@@ -46,11 +46,11 @@ function initForms(scope=document){
   if(form.id==="rate-form"||form.dataset.practice==="1"){event.preventDefault();await practiceSubmit(form,submitter);return}
   const msg=form.dataset.confirm||submitter?.dataset.submitConfirm;
   const isAuth=document.body.classList.contains("page-login")||document.body.classList.contains("page-activate");
-  if(!msg&&!isAuth){form.dataset.pending="1";submitter?.setAttribute("aria-busy","true");deferLoader();return}
+  if(!msg&&!isAuth){if(form.method.toLowerCase()==="post")invalidatePages(true);form.dataset.pending="1";submitter?.setAttribute("aria-busy","true");deferLoader();return}
   event.preventDefault();form.dataset.pending="1";
   if(msg&&!await ask(msg)){delete form.dataset.pending;return}
   submitter?.setAttribute("aria-busy","true");
-  if(isAuth){showLoader();if(!reduced)await new Promise(r=>setTimeout(r,520))}else deferLoader();
+  invalidatePages(true);deferLoader();
   form.dataset.native="1";form.requestSubmit(submitter||undefined);
  });
  }
@@ -135,7 +135,7 @@ document.addEventListener("click",e=>{
 window.addEventListener("pagehide",clearCardCache);
 document.addEventListener("visibilitychange",()=>{if(document.hidden)clearCardCache();else prefetchCards()});
 async function practiceSubmit(form,submitter){
- if(practiceBusy||navController)return;practiceBusy=true;clearCardCache();const card=document.getElementById("practice-card"),data=new FormData(form);
+ if(practiceBusy||navController)return;practiceBusy=true;invalidatePages(true);clearCardCache();const card=document.getElementById("practice-card"),data=new FormData(form);
  if(submitter?.name)data.set(submitter.name,submitter.value);
  const known=data.get("known");
  if(card&&known!==null){card.classList.remove("dragging");card.dataset.swipe=known==="1"?"yes":"no";card.classList.add(known==="1"?"fly-right":"fly-left")}
@@ -215,7 +215,7 @@ document.addEventListener("pointerdown",e=>{for(const list of document.querySele
 function initPhoneAlerts(){const phone=document.getElementById("phone-alerts");
 if(phone){
  const status=document.getElementById("push-status");
- const postPush=async(path,sub)=>{const data=new FormData();data.set("csrf",document.querySelector("input[name=csrf]").value);if(sub)data.set("subscription",JSON.stringify(sub));const r=await fetch("/push/"+path,{method:"POST",body:data,credentials:"same-origin"});if(!r.ok)throw Error("Push request failed");return r.json()};
+ const postPush=async(path,sub)=>{invalidatePages(true);const data=new FormData();data.set("csrf",document.querySelector("input[name=csrf]").value);if(sub)data.set("subscription",JSON.stringify(sub));const r=await fetch("/push/"+path,{method:"POST",body:data,credentials:"same-origin"});if(!r.ok)throw Error("Push request failed");return r.json()};
  phone.addEventListener("click",async e=>{const action=e.target.closest("[data-push]")?.dataset.push;if(!action)return;
  if(!window.isSecureContext||!("serviceWorker" in navigator)||!("PushManager" in window)||!("Notification" in window)){status.textContent="Use HTTPS and install JustLearn on the Home Screen on iOS.";return}
  try{if(action==="enable"){
@@ -244,14 +244,91 @@ $("rotate-left").onclick=()=>{turn-=90;x=y=0;draw()};$("rotate-right").onclick=(
 const pos=e=>{const r=canvas.getBoundingClientRect();return {x:(e.clientX-r.left)*size/r.width,y:(e.clientY-r.top)*size/r.height}},dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),mid=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
 canvas.addEventListener("pointerdown",e=>{if(points.size>=2)return;canvas.setPointerCapture(e.pointerId);points.set(e.pointerId,pos(e))});canvas.addEventListener("pointermove",e=>{if(!points.has(e.pointerId))return;e.preventDefault();const before=[...points.values()],old=points.get(e.pointerId),n=pos(e);points.set(e.pointerId,n);const after=[...points.values()];if(after.length===1){x+=n.x-old.x;y+=n.y-old.y;draw()}else if(dist(...before)>.5)magnify(dist(...after)/dist(...before),mid(...before),mid(...after))});for(const event of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(event,e=>points.delete(e.pointerId));
 canvas.addEventListener("wheel",e=>{e.preventDefault();magnify(Math.exp(-e.deltaY*.002),pos(e))},{passive:false});canvas.addEventListener("keydown",e=>{if(["+","=","-","ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key)){e.preventDefault();if(["+","=","-"].includes(e.key))magnify(e.key==="-"?1/1.15:1.15);else{x+=e.key==="ArrowLeft"?-12:e.key==="ArrowRight"?12:0;y+=e.key==="ArrowUp"?-12:e.key==="ArrowDown"?12:0;draw()}}});
-$("apply-photo").onclick=()=>{if(!img)return;const b=$("apply-photo");b.disabled=true;canvas.toBlob(async blob=>{try{if(!blob)throw Error();const form=$("photo-form"),data=new FormData();data.set("csrf",form.elements.csrf.value);data.set("photo",blob,"profile.jpg");const r=await fetch(form.action,{method:"POST",body:data,credentials:"same-origin"});if(!r.ok||!r.redirected)throw Error();location.assign(r.url)}catch{status.textContent="Could not save photo.";b.disabled=false}}, "image/jpeg",.9)};
+$("apply-photo").onclick=()=>{if(!img)return;const b=$("apply-photo");b.disabled=true;canvas.toBlob(async blob=>{try{if(!blob)throw Error();invalidatePages(true);const form=$("photo-form"),data=new FormData();data.set("csrf",form.elements.csrf.value);data.set("photo",blob,"profile.jpg");const r=await fetch(form.action,{method:"POST",body:data,credentials:"same-origin"});if(!r.ok||!r.redirected)throw Error();location.assign(r.url)}catch{status.textContent="Could not save photo.";b.disabled=false}}, "image/jpeg",.9)};
 d.addEventListener("close",()=>{points.clear();img=null;stage.hidden=tools.hidden=$("apply-photo").hidden=true;status.textContent="";if(source){URL.revokeObjectURL(source);source=null}file.value=""});
 }
 
-/* Signed-in navigation: retain the app shell, fetch authoritative HTML, and
-   initialize only the newly mounted content. No authenticated page snapshots. */
+/* Signed-in navigation: bounded, private, in-memory snapshots of known GET
+   views. No localStorage, Cache API, or service-worker storage of private HTML.
+   Never prefetch practice starts, exam attempts, account security or code pages. */
 const navSession=String(Date.now())+Math.random();
 let navController=null,navGeneration=0,scrollTimer=0,renderedUrl=location.href;
+const pageCache=new Map(), PAGE_TTL=30000, PAGE_LIMIT=12;
+let warmTimer=0,warmEpoch=0;
+function pageKey(href){const u=new URL(href,location.href);u.hash="";return u.href}
+function cacheable(href){
+ const u=new URL(href,location.href);
+ if(u.origin!==location.origin||u.hash)return false;
+ const q=[...u.searchParams.keys()];
+ if(u.pathname==="/")return q.every(k=>k==="level");
+ if(u.pathname==="/learn/")return q.every(k=>k==="tab")&&(!u.searchParams.has("tab")||["review","lessons"].includes(u.searchParams.get("tab")));
+ if(u.pathname==="/learn/assessments")return q.every(k=>k==="tab")&&(!u.searchParams.has("tab")||["tests","tasks"].includes(u.searchParams.get("tab")));
+ if(["/me","/learn/leaderboard","/learn/review"].includes(u.pathname))return !u.search;
+ return false;
+}
+function capturePage(doc){
+ const main=doc.querySelector("main"),dock=doc.querySelector("nav.dock");
+ if(!main||!dock||!doc.body.classList.contains("signed-in")||main.querySelector("script"))return null;
+ return {main:main.cloneNode(true),dock:dock.cloneNode(true),bell:doc.querySelector(".header-tools .bell")?.cloneNode(true),bodyClass:doc.body.className,scope:doc.body.dataset.navScope,title:doc.title};
+}
+function validPage(page){return page&&page.scope&&page.scope===document.body.dataset.navScope}
+function mayStore(page){return validPage(page)&&!page.main.querySelector(".message,#activation-code,#exam-clock,#practice-card,[data-nav-error]")}
+function invalidatePages(broadcast=false){
+ ++warmEpoch;clearTimeout(warmTimer);
+ for(const entry of pageCache.values())entry.controller?.abort();
+ pageCache.clear();
+ if(broadcast){try{localStorage.setItem("jl-nav-change",String(Date.now())+Math.random())}catch{}}
+}
+window.addEventListener("storage",e=>{if(e.key==="jl-nav-change")invalidatePages()});
+function storePage(href,page){
+ if(!cacheable(href)||!mayStore(page))return;
+ const key=pageKey(href);pageCache.delete(key);
+ pageCache.set(key,{page,at:Date.now()});
+ while(pageCache.size>PAGE_LIMIT){const k=pageCache.keys().next().value;pageCache.get(k)?.controller?.abort();pageCache.delete(k)}
+}
+function getPageEntry(href){
+ const key=pageKey(href),e=pageCache.get(key);
+ if(!e)return null;
+ if(Date.now()-e.at>PAGE_TTL){e.controller?.abort();pageCache.delete(key);return null}
+ return e;
+}
+async function requestPage(href,signal){
+ const response=await fetch(href,{credentials:"same-origin",cache:"no-store",signal,headers:{Accept:"text/html"}});
+ if(!response.ok||!response.headers.get("content-type")?.includes("text/html"))return {page:null,url:href};
+ const doc=new DOMParser().parseFromString(await response.text(),"text/html");
+ return {page:capturePage(doc),url:response.url||href};
+}
+function warmPage(href){
+ if(!cacheable(href)||!canSoftNavigate()||document.hidden||navigator.connection?.saveData||navigator.onLine===false)return Promise.resolve(null);
+ const key=pageKey(href),old=getPageEntry(key);
+ if(old)return old.promise||Promise.resolve({page:old.page,url:key});
+ if(key===pageKey(renderedUrl))return Promise.resolve(null);
+ const epoch=warmEpoch,controller=new AbortController(),entry={controller,at:Date.now()};
+ entry.promise=requestPage(key,controller.signal).then(result=>{
+  if(epoch===warmEpoch&&pageCache.get(key)===entry){pageCache.delete(key);if(pageKey(result.url)===key)storePage(key,result.page)}
+  return result;
+ }).catch(()=>{if(pageCache.get(key)===entry)pageCache.delete(key);return null});
+ pageCache.set(key,entry);
+ while(pageCache.size>PAGE_LIMIT){const k=pageCache.keys().next().value;pageCache.get(k)?.controller?.abort();pageCache.delete(k)}
+ return entry.promise;
+}
+function scheduleWarm(){
+ clearTimeout(warmTimer);
+ if(!canSoftNavigate()||document.hidden||document.body.classList.contains("view-session")||document.getElementById("exam-clock"))return;
+ const epoch=warmEpoch;
+ warmTimer=setTimeout(async()=>{
+  const urls=[...document.querySelectorAll("nav.dock a,.learn-tabs a,.assessment-tabs a")].map(a=>a.href).filter(cacheable);
+  const unique=[...new Set(urls)].filter(u=>pageKey(u)!==pageKey(renderedUrl));
+  for(let i=0;i<unique.length;i+=2){
+   if(epoch!==warmEpoch||document.hidden||navController||practiceBusy)return;
+   await Promise.all(unique.slice(i,i+2).map(warmPage));
+  }
+ },80);
+}
+document.addEventListener("pointerover",e=>{const a=e.target.closest?.("a[href]");if(a&&e.pointerType!=="touch")warmPage(a.href)},{passive:true});
+document.addEventListener("pointerdown",e=>{const a=e.target.closest?.("a[href]");if(a)warmPage(a.href)},{passive:true});
+document.addEventListener("visibilitychange",()=>{if(document.hidden)invalidatePages();else scheduleWarm()});
+
 function canSoftNavigate(){
  return document.body.classList.contains("signed-in")&&!practiceBusy&&!document.querySelector("form[data-pending]")&&!sheet?.open;
 }
@@ -264,13 +341,12 @@ function saveScroll(){
   if(window.history.state.jlScroll!==window.scrollY){try{window.history.replaceState({...window.history.state,jlScroll:window.scrollY},"")}catch{}}
  }
 }
-function roleOf(body){return [...body.classList].find(c=>c.startsWith("role-"))}
-function updateShell(doc){
- const oldBell=document.querySelector(".header-tools .bell"),newBell=doc.querySelector(".header-tools .bell");
- if(oldBell&&newBell){if(oldBell.outerHTML!==newBell.outerHTML)oldBell.replaceWith(newBell)}
+function updateShell(page,{cached=false}={}){
+ const oldBell=document.querySelector(".header-tools .bell"),newBell=page.bell?.cloneNode(true);
+ if(!cached){if(oldBell&&newBell){if(oldBell.outerHTML!==newBell.outerHTML)oldBell.replaceWith(newBell)}
  else if(oldBell)oldBell.remove();
- else if(newBell)document.getElementById("theme")?.before(newBell);
- const oldDock=document.querySelector("nav.dock"),newDock=doc.querySelector("nav.dock");
+ else if(newBell)document.getElementById("theme")?.before(newBell)}
+ const oldDock=document.querySelector("nav.dock"),newDock=page.dock.cloneNode(true);
  if(!oldDock||!newDock)return;
  const current=[...oldDock.querySelectorAll("a")],next=[...newDock.querySelectorAll("a")];
  if(current.length!==next.length||current.some((a,i)=>a.getAttribute("href")!==next[i].getAttribute("href"))){oldDock.replaceWith(newDock);return}
@@ -288,23 +364,26 @@ async function softNavigate(href,{pop=false,scroll=0}={}){
  const progress=setTimeout(()=>{if(generation===navGeneration)root.classList.add("jl-navigating")},180);
  const fallback=target=>{if(pop){if(target!==location.href)location.replace(target);else location.reload()}else location.assign(target)};
  try{
-  const response=await fetch(url.href,{credentials:"same-origin",cache:"no-store",signal:controller.signal,headers:{Accept:"text/html"}});
+  const entry=cacheable(url.href)?getPageEntry(url.href):null;
+  let result,cached=false;
+  if(entry?.page){result={page:entry.page,url:url.href};cached=true}
+  else if(entry?.promise){result=await entry.promise}
   if(generation!==navGeneration)return;
-  if(!response.ok||!response.headers.get("content-type")?.includes("text/html")){fallback(url.href);return}
-  const doc=new DOMParser().parseFromString(await response.text(),"text/html");
+  if(!result)result=await requestPage(url.href,controller.signal);
   if(generation!==navGeneration)return;
-  const next=doc.querySelector("main"),old=document.querySelector("main");
-  if(!next||!old||!doc.body.classList.contains("signed-in")||roleOf(doc.body)!==roleOf(document.body)||!doc.querySelector("nav.dock")||next.querySelector("script")){
-   fallback(response.url||url.href);return;
-  }
+  const page=result.page,old=document.querySelector("main");
+  if(!validPage(page)||!old){invalidatePages();fallback(result.url||url.href);return}
+  if(!cached&&pageKey(result.url)===pageKey(url.href))storePage(url.href,page);
+  const next=page.main.cloneNode(true);
   clearInterval(examTimer);examTimer=0;
   document.querySelector("#photo-dialog[open]")?.close();
-  const finalUrl=new URL(response.url||url.href);finalUrl.hash=url.hash;
+  const finalUrl=new URL(result.url||url.href);finalUrl.hash=url.hash;
   const state={jlNav:navSession,jlScroll:pop?scroll:0};
   if(pop)window.history.replaceState(state,"",finalUrl.href);else window.history.pushState(state,"",finalUrl.href);
-  document.body.className=doc.body.className;
-  document.title=doc.title;
-  updateShell(doc);
+  document.body.className=page.bodyClass;
+  document.title=page.title;
+  updateShell(page,{cached});
+  next.classList.add("jl-fast-page");
   old.replaceWith(next);
   renderedUrl=location.href;
   initPage();
@@ -316,10 +395,11 @@ async function softNavigate(href,{pop=false,scroll=0}={}){
   const main=document.querySelector("main");if(main){let notice=main.querySelector("[data-nav-error]");if(!notice){notice=document.createElement("p");notice.className="message";notice.dataset.navError="1";notice.setAttribute("role","alert");main.prepend(notice)}notice.textContent="Could not open the page. Check your connection and try again."}
  }finally{
   clearTimeout(progress);
-  if(generation===navGeneration){navController=null;root.classList.remove("jl-navigating");if(document.querySelector("a.card-nav"))prefetchCards()}
+  if(generation===navGeneration){navController=null;root.classList.remove("jl-navigating");if(document.querySelector("a.card-nav"))prefetchCards();scheduleWarm()}
  }
 }
-initPage();
+if(document.body.classList.contains("signed-in"))storePage(location.href,capturePage(document));
+initPage();scheduleWarm();
 if(document.body.classList.contains("signed-in")){
  window.history.replaceState({...window.history.state,jlNav:navSession,jlScroll:window.scrollY},"");
  if("scrollRestoration" in window.history)window.history.scrollRestoration="manual";
@@ -341,5 +421,5 @@ document.addEventListener("click",event=>{
  if(!canSoftNavigate()){root.classList.add("jl-navigating");return}
  event.preventDefault();softNavigate(url.href);
 });
-window.addEventListener("pagehide",()=>{navController?.abort();clearInterval(examTimer)});
-window.addEventListener("pageshow",event=>{root.classList.remove("jl-navigating");if(event.persisted){initExamClock();prefetchCards()}});
+window.addEventListener("pagehide",()=>{invalidatePages();navController?.abort();clearInterval(examTimer)});
+window.addEventListener("pageshow",event=>{root.classList.remove("jl-navigating");if(event.persisted){initExamClock();prefetchCards();scheduleWarm()}});
