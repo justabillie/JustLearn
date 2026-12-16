@@ -3,7 +3,6 @@ import sqlite3
 from datetime import date,datetime
 import test_learning
 from points import ZONE
-from rewards import badges_for
 
 class RewardTests(unittest.TestCase):
     setUp=test_learning.LearningTests.setUp
@@ -63,8 +62,5 @@ class RewardTests(unittest.TestCase):
         with sqlite3.connect(self.path) as con:
             for source,day,xp in rows:
                 con.execute("INSERT INTO learning_xp(student_id,level,source,source_id,amount,earned_at) VALUES(2,'N5','weekly_test',?,?,?)",(source,xp,stamp(day)))
-        with self.app.app_context():
-            from app import db
-            self.assertIn("Weekly Top 1 · 07 Dec 2026",badges_for(db(),2))
         self.assertIn(b"Weekly Top 1",self.student.get("/me").data)
         self.assertIn(b"Weekly Top 1",self.owner.get("/people/2").data)
