@@ -102,3 +102,6 @@ html.jl-navigating::before{content:"";position:fixed;z-index:999;top:0;left:0;he
 .page-person_profile .person-detail{margin-top:4px}
 .page-person_profile .person-detail .uploaded-avatar{width:60px;height:60px;flex:0 0 60px}
 @media(prefers-reduced-motion:reduce){.signed-in main{animation:none!important}html.jl-navigating::before{animation:none!important;width:100%}}
+
+/* Already-ready pages appear immediately; do not replay the entry animation. */
+.signed-in main.jl-fast-page{animation:none}
