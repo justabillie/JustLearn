@@ -200,3 +200,6 @@ class AuthTests(unittest.TestCase):
         self.assertEqual(saved.location,"/account")
         self.assertEqual(self.owner.get("/profile-photo/1").status_code,200)
         self.assertIn(b'uploaded-avatar',self.owner.get("/account").data)
+
+if __name__=="__main__":
+    unittest.main()
