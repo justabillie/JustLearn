@@ -193,6 +193,9 @@ with tempfile.TemporaryDirectory() as tmp:
             expect(page.get_by_role("link",name="Edit card")).to_have_attribute("href","/learn/cards/2/edit")
             go("/learn/courses/1");expect(page.locator(".mini-mascot-banner img")).to_be_visible();shot("09-teacher-course")
             go("/people");shot("11-people-directory")
+            expect(page.locator(".directory-row")).to_have_count(2)
+            expect(page.locator(".directory-row").nth(0)).to_contain_text("Student #1")
+            expect(page.locator(".directory-row").nth(1)).to_contain_text("Student #2")
             expect(page.locator(".directory-row").first).to_be_visible()
             page.locator(".directory-row").first.click()
             expect(page.locator(".person-detail")).to_be_visible()
@@ -205,6 +208,15 @@ with tempfile.TemporaryDirectory() as tmp:
             page.locator('input[name=name]').fill("Pending student")
             page.get_by_role("button",name="Create & generate code").click()
             expect(page.locator("#activation-code")).to_be_visible()
+            page.evaluate("""() => Object.defineProperty(navigator,'clipboard',{
+                configurable:true,value:{writeText:async value=>{window.copiedActivationCode=value}}
+            })""")
+            page.locator("#copy-code").click()
+            expect(page.locator("#copy-code")).to_have_text("Copied")
+            assert page.locator("#copy-status").count()==0
+            assert page.evaluate("window.copiedActivationCode===document.querySelector('#activation-code').textContent.trim()")
+            page.wait_for_timeout(1600)
+            expect(page.locator("#copy-code")).to_have_text("Copy code")
             page.get_by_text("Pending student",exact=True).click()
             expect(page.get_by_role("button",name="Generate new code")).to_be_visible()
             page.get_by_role("button",name="Generate new code").click()
