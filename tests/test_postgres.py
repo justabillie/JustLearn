@@ -20,6 +20,11 @@ class TranslationTests(unittest.TestCase):
         self.assertTrue(has_id)
         self.assertIn("ON CONFLICT DO NOTHING RETURNING id",s)
         self.assertIn("::integer",translate("SELECT SUM(answer=1) FROM practice_items")[0])
+        update,_=translate("UPDATE users SET username=?,password_hash=? WHERE id=?")
+        self.assertIn("SET username=?",update)
+        self.assertNotIn("SET lower(username)",update)
+        lookup,_=translate("SELECT id FROM users WHERE username=?")
+        self.assertIn("WHERE lower(username)=lower(?)",lookup)
 
 @unittest.skipUnless(os.getenv("TEST_POSTGRES_URL"),"Requires disposable CI Postgres")
 class PostgresSmoke(unittest.TestCase):
