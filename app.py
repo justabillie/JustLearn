@@ -299,10 +299,19 @@ def create_app(config=None):
     @app.get("/people/<int:uid>")
     @require("owner")
     def person_profile(uid,code=None,reset_code=None):
-        u=manageable(uid)
         con=db()
-        archived=bool(con.execute("SELECT 1 FROM archived_students WHERE user_id=?",(uid,)).fetchone())
-        password=con.execute("SELECT * FROM password_requests WHERE user_id=?",(uid,)).fetchone()
+        u=con.execute("""SELECT u.*,i.expires_at AS invite_expires,i.used_at AS invite_used,
+          p.status AS password_status,p.approved_at AS password_approved,
+          EXISTS(SELECT 1 FROM archived_students a WHERE a.user_id=u.id) AS archived,
+          EXISTS(SELECT 1 FROM profile_photos ph WHERE ph.user_id=u.id) AS has_photo,
+          (SELECT COUNT(*) FROM users x WHERE x.role='student' AND x.id>=u.id
+            AND NOT EXISTS(SELECT 1 FROM archived_students a WHERE a.user_id=x.id)) AS student_number
+          FROM users u LEFT JOIN invitations i ON i.user_id=u.id
+          LEFT JOIN password_requests p ON p.user_id=u.id WHERE u.id=? AND u.owner=0""",(uid,)).fetchone()
+        if not u: abort(403)
+        archived=bool(u["archived"])
+        password={"status":u["password_status"],"approved_at":u["password_approved"]} if u["password_status"] else None
+        invitation={"expires_at":u["invite_expires"],"used_at":u["invite_used"]} if u["invite_expires"] is not None else None
         if u["role"]=="student":
             courses=con.execute("SELECT c.* FROM courses c JOIN enrollments e ON e.course_id=c.id WHERE e.student_id=? ORDER BY c.level DESC,c.id",(uid,)).fetchall()
             results=con.execute("""SELECT a.number,a.correct_count,a.total,a.passed,e.title FROM attempts a JOIN exams e ON e.id=a.exam_id WHERE a.student_id=? AND a.submitted IS NOT NULL ORDER BY a.started DESC LIMIT 20""",(uid,)).fetchall()
@@ -317,10 +326,17 @@ def create_app(config=None):
                     AND NOT EXISTS(SELECT 1 FROM archived_students a WHERE a.user_id=u.id)) AS has_photo
                 FROM users u WHERE u.role='student' AND u.created_by=? ORDER BY u.name""",(uid,)).fetchall()
             results=[];tasks=[];stats=None;xp=0
-        invitation=con.execute("SELECT expires_at,used_at FROM invitations WHERE user_id=?",(uid,)).fetchone()
-        person_photo=bool(not archived and u["username"] and con.execute("SELECT 1 FROM profile_photos WHERE user_id=?",(uid,)).fetchone())
-        student_number=current_student_numbers(con).get(uid) if u["role"]=="student" and not archived else None
-        return render_template("app.html",page="person_profile",person=u,student_number=student_number,person_photo=person_photo,archived=archived,password_request=password,profile_badges=badges_for(con,uid) if u["role"]=="student" else [],courses=courses,results=results,tasks=tasks,stats=stats,xp=xp,pupils=pupils,code=code,reset_code=reset_code,invitation=invitation,profile_now=now())
+        person_photo=bool(not archived and u["username"] and u["has_photo"])
+        student_number=u["student_number"] if u["role"]=="student" and not archived else None
+        defer_badges=(request.method=="GET" and request.headers.get("X-JustLearn-Navigation")=="1" and u["role"]=="student")
+        return render_template("app.html",page="person_profile",deferred_badges=defer_badges,person=u,student_number=student_number,person_photo=person_photo,archived=archived,password_request=password,profile_badges=badges_for(con,uid) if u["role"]=="student" and not defer_badges else [],courses=courses,results=results,tasks=tasks,stats=stats,xp=xp,pupils=pupils,code=code,reset_code=reset_code,invitation=invitation,profile_now=now())
+
+    @app.get("/people/<int:uid>/badges")
+    @require("owner")
+    def person_badges(uid):
+        from flask import jsonify
+        person=manageable(uid)
+        return jsonify(badges=badges_for(db(),uid) if person["role"]=="student" else [])
 
     @app.get("/me")
     @require("student")
@@ -392,7 +408,7 @@ def create_app(config=None):
         # Card navigation swaps only the card content, not the global header.
         card_request=request.method=="GET" and request.headers.get("X-JustLearn-Card")=="1" and request.endpoint in ("learning.session_detail","learning.deck_detail")
         my_photo=bool(user and request.endpoint in ("me","account") and db().execute("SELECT 1 FROM profile_photos WHERE user_id=?",(user["id"],)).fetchone())
-        if card_request:
+        if card_request or (request.method=="GET" and request.headers.get("X-JustLearn-Navigation")=="1"):
             return {"unread_count":0,"initial_theme":theme,"my_photo":my_photo}
         if user and user["role"]=="student":
             count=sum(n["unread"] for n in g.home_notices) if hasattr(g,"home_notices") else cached_unread_count(user["id"],now()//15)

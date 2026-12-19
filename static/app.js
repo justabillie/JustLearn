@@ -300,7 +300,7 @@ function cacheable(href){
  if(u.pathname==="/")return q.every(k=>k==="level");
  if(u.pathname==="/learn/")return q.every(k=>k==="tab")&&(!u.searchParams.has("tab")||["review","lessons"].includes(u.searchParams.get("tab")));
  if(u.pathname==="/learn/assessments")return q.every(k=>k==="tab")&&(!u.searchParams.has("tab")||["tests","tasks"].includes(u.searchParams.get("tab")));
- if(["/me","/people","/learn/leaderboard","/learn/review"].includes(u.pathname))return !u.search;
+ if(["/me","/account","/people","/learn/notifications","/learn/leaderboard","/learn/review"].includes(u.pathname))return !u.search;
  if(/^\/people\/\d+$/.test(u.pathname))return !u.search;
  if(/^\/learn\/(courses|lessons)\/\d+$/.test(u.pathname))return !u.search;
  return false;
@@ -315,7 +315,7 @@ function mayStore(page){return validPage(page)&&!page.main.querySelector(".messa
 function invalidatePages(broadcast=false){
  ++warmEpoch;clearTimeout(warmTimer);
  for(const entry of pageCache.values())entry.controller?.abort();
- pageCache.clear();
+ pageCache.clear();profileBadgeCache.clear();
  if(broadcast){try{localStorage.setItem("jl-nav-change",String(Date.now())+Math.random())}catch{}}
 }
 window.addEventListener("storage",e=>{if(e.key==="jl-nav-change")invalidatePages()});
@@ -333,10 +333,11 @@ function getPageEntry(href){
  return e;
 }
 async function requestPage(href,signal){
- const response=await fetch(href,{credentials:"same-origin",cache:"no-store",signal,headers:{Accept:"text/html"}});
+ const response=await fetch(href,{credentials:"same-origin",cache:"no-store",signal,headers:{Accept:"text/html","X-JustLearn-Navigation":"1"}});
  if(!response.ok||!response.headers.get("content-type")?.includes("text/html"))return {page:null,url:href};
  const doc=new DOMParser().parseFromString(await response.text(),"text/html");
- return {page:capturePage(doc),url:response.url||href};
+ const page=capturePage(doc);if(page)page.preserveBell=true;
+ return {page,url:response.url||href};
 }
 function warmPage(href){
  if(!cacheable(href)||!canSoftNavigate()||document.hidden||navigator.connection?.saveData||navigator.onLine===false)return Promise.resolve(null);
@@ -373,8 +374,20 @@ document.addEventListener("visibilitychange",()=>{if(document.hidden)invalidateP
 function canSoftNavigate(){
  return document.body.classList.contains("signed-in")&&!practiceBusy&&!document.querySelector("form[data-pending]")&&!sheet?.open;
 }
+const profileBadgeCache=new Map();
+function loadProfileBadges(){
+ const target=document.querySelector("[data-profile-badges]");if(!target)return;
+ const url=target.dataset.profileBadges,old=profileBadgeCache.get(url);
+ const promise=old&&Date.now()-old.at<180000?old.promise:fetch(url,{credentials:"same-origin",cache:"no-store"})
+  .then(r=>{if(!r.ok)throw Error("Badges unavailable");return r.json()});
+ if(!old||promise!==old.promise)profileBadgeCache.set(url,{at:Date.now(),promise});
+ promise.then(data=>{
+  if(!target.isConnected)return;
+  if(data.badges?.length){target.className="profile-badges";for(const badge of data.badges){const span=document.createElement("span");span.textContent="★ "+badge;target.append(span)}}
+ }).catch(()=>profileBadgeCache.delete(url));
+}
 function initPage(){
- initForms();initFlashcard();initAutoSubmit();initExamClock();initDetails();initPeople();
+ loadProfileBadges();initForms();initFlashcard();initAutoSubmit();initExamClock();initDetails();initPeople();
  liveCredentials();themeSelects();initPhoneAlerts();initPhoto();initCopyCode();themeLabel();prefetchCards();
 }
 function saveScroll(){
@@ -411,6 +424,14 @@ function previewPerson(href){
  const preview=document.createElement("main");preview.append(back,title,heading,status);main.replaceWith(preview);
  return true;
 }
+function previewSettings(href){
+ const url=new URL(href,location.href);
+ if(url.pathname!=="/account"||url.search||!document.querySelector("main"))return false;
+ const main=document.createElement("main"),title=document.createElement("h1"),status=document.createElement("p");
+ title.textContent="Account & security";status.textContent="Loading settings…";status.setAttribute("role","status");
+ main.append(title,status);document.querySelector("main").replaceWith(main);return true;
+}
+function previewDestination(href){return previewPerson(href)||previewSettings(href)}
 async function softNavigate(href,{pop=false,scroll=0}={}){
  const url=new URL(href,location.href);
  if(url.origin!==location.origin)return;
@@ -434,14 +455,14 @@ async function softNavigate(href,{pop=false,scroll=0}={}){
    }
   }
   else if(entry?.promise){
-   if(!pop&&previewPerson(url.href)){
+   if(!pop&&previewDestination(url.href)){
     previewed=true;window.history.pushState({jlNav:navSession,jlScroll:0},"",url.href);window.scrollTo(0,0);
    }
    result=await entry.promise;
   }
   if(generation!==navGeneration)return;
   if(!result){
-   if(!pop&&!previewed&&previewPerson(url.href)){
+   if(!pop&&!previewed&&previewDestination(url.href)){
     previewed=true;window.history.pushState({jlNav:navSession,jlScroll:0},"",url.href);window.scrollTo(0,0);
    }
    result=await requestPage(url.href,controller.signal);
@@ -458,7 +479,7 @@ async function softNavigate(href,{pop=false,scroll=0}={}){
   if(pop||previewed)window.history.replaceState(state,"",finalUrl.href);else window.history.pushState(state,"",finalUrl.href);
   document.body.className=page.bodyClass;
   document.title=page.title;
-  updateShell(page,{cached});
+  updateShell(page,{cached:cached||page.preserveBell});
   next.classList.add("jl-fast-page");
   old.replaceWith(next);
   renderedUrl=location.href;
