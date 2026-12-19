@@ -171,7 +171,16 @@ def register_learning(app, db, require):
                  FROM decks d JOIN lessons l ON l.id=d.lesson_id
                  LEFT JOIN studied_decks sd ON sd.deck_id=d.id AND sd.student_id=?
                  WHERE l.course_id=? AND d.published=1 GROUP BY d.lesson_id""",(g.user["id"],cid)).fetchall()}
-            lessons=[dict(l,**counts.get(l["id"],dict(total=0,done=0))) for l in lessons]
+            from assessment import assignment_audience_sql
+            visible={r[0] for r in db().execute(f"""SELECT d.lesson_id FROM decks d JOIN lessons l ON l.id=d.lesson_id
+              WHERE l.course_id=? AND d.published=1
+              UNION SELECT x.lesson_id FROM exam_categories x JOIN exams e ON e.id=x.exam_id JOIN lessons l ON l.id=x.lesson_id
+              WHERE l.course_id=? AND e.published=1
+              UNION SELECT x.lesson_id FROM assignment_categories x JOIN assignments a ON a.id=x.assignment_id JOIN lessons l ON l.id=x.lesson_id
+              WHERE l.course_id=? AND a.published=1 AND {assignment_audience_sql("a.id","?")}
+              UNION SELECT a.lesson_id FROM lectures a JOIN lessons l ON l.id=a.lesson_id WHERE l.course_id=? AND a.published=1""",
+              (cid,cid,cid,g.user["id"],cid)).fetchall()}
+            lessons=[dict(l,**counts.get(l["id"],dict(total=0,done=0))) for l in lessons if l["id"] in visible]
         return page("course",course=c,instructor=instructor,lessons=lessons,students=students)
 
     @bp.post("/courses/<int:cid>/edit")
@@ -260,18 +269,27 @@ def register_learning(app, db, require):
         return author("enrollment",url_for("learning.course_detail",cid=cid),course=c,students=students)
 
     @bp.get("/courses/<int:cid>/lessons/new")
+    @bp.get("/courses/<int:cid>/categories/new")
     @require("teacher")
-    def new_lesson(cid):
+    def new_category(cid):
         c=course(cid,True)
-        return author("new_lesson",url_for("learning.course_detail",cid=cid),course=c)
+        return author("new_category",url_for("learning.course_detail",cid=cid),course=c)
 
     @bp.get("/lessons/<int:lid>/settings")
     @require("teacher")
     def lesson_settings(lid):
         l,c=lesson(lid,True)
         r=db().execute("SELECT * FROM category_rules WHERE lesson_id=?",(lid,)).fetchone()
-        return author("lesson_settings",url_for("learning.lesson_detail",lid=lid),lesson=l,revision=r["revision"] if r else 1,kind=("lecture" if db().execute("SELECT 1 FROM lectures WHERE lesson_id=?",(lid,)).fetchone()
+        return author("category_settings",url_for("learning.lesson_detail",lid=lid),lesson=l,revision=r["revision"] if r else 1,kind=("lecture" if db().execute("SELECT 1 FROM lectures WHERE lesson_id=?",(lid,)).fetchone()
                       and not db().execute("SELECT 1 FROM decks WHERE lesson_id=?",(lid,)).fetchone() else r["kind"] if r else "flashcards"))
+
+    @bp.get("/categories/<int:lid>/items/new")
+    @require("teacher")
+    def new_category_item(lid):
+        l,c=lesson(lid,True)
+        r=db().execute("SELECT kind FROM category_rules WHERE lesson_id=?",(lid,)).fetchone()
+        if r and r["kind"]!="flashcards": abort(400)
+        return author("new_flashcard_lesson",url_for("learning.lesson_detail",lid=lid),lesson=l,course=c)
 
     @bp.get("/decks/<int:did>/settings")
     @require("teacher")
@@ -296,9 +314,13 @@ def register_learning(app, db, require):
         n=con.execute("SELECT COALESCE(MAX(position),0)+1 FROM lessons WHERE course_id=?",(cid,)).fetchone()[0]
         kind=request.form.get("kind","flashcards")
         if kind not in ("flashcards","tests","assignments","lecture"): abort(400)
+        if request.form.get("category_only")=="1" and kind=="lecture": abort(400)
         stored_kind="flashcards" if kind=="lecture" else kind
         lid=con.execute("INSERT INTO lessons(course_id,position,title) VALUES(?,?,?)",(cid,n,title)).lastrowid
-        con.execute("INSERT INTO category_rules VALUES(?,?,?)",(lid,stored_kind,int(kind=="flashcards" and request.form.get("revision","0" if request.form.get("direct")=="1" else "1")=="1")))
+        con.execute("INSERT INTO category_rules VALUES(?,?,?)",(lid,stored_kind,int(kind=="flashcards" and request.form.get("revision","0" if request.form.get("direct")=="1" or request.form.get("category_only")=="1" else "1")=="1")))
+        if request.form.get("category_only")=="1":
+            con.commit()
+            return redirect(url_for("learning.lesson_detail",lid=lid))
         if kind=="lecture":
             aid=con.execute("INSERT INTO lectures(lesson_id,title) VALUES(?,?)",(lid,title)).lastrowid
         if request.form.get("direct")=="1" and kind=="flashcards":
@@ -367,7 +389,17 @@ def register_learning(app, db, require):
                 d["reviewed"]=reviewed.get(d["id"],0)
                 d["current"]=d["id"]==current
         from lectures import list_lectures
-        return page("lesson",lesson=l,course=c,decks=decks,lectures=list_lectures(db(),lid,teacher,g.user["id"]),category_kind=kind,revision=rule["revision"] if rule else 1)
+        from assessment import assignment_audience_sql
+        tests=[];assignments=[]
+        if kind=="tests":
+            tests=db().execute("""SELECT e.* FROM exams e JOIN exam_categories x ON x.exam_id=e.id
+              WHERE x.lesson_id=? AND (?=1 OR e.published=1) ORDER BY e.opens,e.id""",(lid,int(teacher))).fetchall()
+        if kind=="assignments":
+            assignments=db().execute(f"""SELECT a.* FROM assignments a JOIN assignment_categories x ON x.assignment_id=a.id
+              WHERE x.lesson_id=? AND (?=1 OR (a.published=1 AND {assignment_audience_sql("a.id","?")}))
+              ORDER BY a.due,a.id""",(lid,int(teacher),g.user["id"])).fetchall()
+        return page("lesson",lesson=l,course=c,decks=decks,lectures=list_lectures(db(),lid,teacher,g.user["id"]),
+                    category_kind=kind,revision=rule["revision"] if rule else 1,tests=tests,assignments=assignments)
 
     @bp.post("/lessons/<int:lid>/edit")
     @require("teacher")
@@ -471,6 +503,23 @@ def register_learning(app, db, require):
             db().execute("UPDATE decks SET title=?,category=?,published=? WHERE id=?",(title,category,published,did)); db().commit()
         if request.form.get("return_lesson")=="1": return redirect(url_for("learning.lesson_detail",lid=l["id"]))
         return redirect(url_for("learning.deck_detail",did=did))
+
+    @bp.post("/decks/<int:did>/delete")
+    @require("teacher")
+    def delete_deck(did):
+        d,l,c=deck(did,True);con=db();con.execute("BEGIN IMMEDIATE")
+        history=con.execute("""SELECT 1 FROM practice_sessions WHERE deck_id=?
+          UNION ALL SELECT 1 FROM practice_items WHERE deck_id=?
+          UNION ALL SELECT 1 FROM studied_decks WHERE deck_id=?
+          UNION ALL SELECT 1 FROM card_progress p JOIN cards ca ON ca.id=p.card_id WHERE ca.deck_id=? LIMIT 1""",(did,)*4).fetchone()
+        if history:
+            con.rollback();flash("This lesson has learner activity. Unpublish it to preserve records.")
+            return redirect(url_for("learning.deck_detail",did=did))
+        con.execute("DELETE FROM deck_sequence WHERE deck_id=?",(did,))
+        con.execute("DELETE FROM cards WHERE deck_id=?",(did,))
+        con.execute("DELETE FROM decks WHERE id=?",(did,))
+        con.commit();flash("Lesson deleted.")
+        return redirect(url_for("learning.lesson_detail",lid=l["id"]))
 
     def save_card(did, old=None):
         try:

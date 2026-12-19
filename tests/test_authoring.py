@@ -54,7 +54,8 @@ class AuthoringTests(unittest.TestCase):
         self.assertIn("/lectures/1",r.location)
         self.assertEqual(self.owner.get(r.location).status_code,200)
         self.assertEqual(self.owner.get("/learn/lectures/1/blocks/new?kind=mcq").status_code,200)
-        self.assertIn(b"Delete lesson",self.owner.get("/learn/lectures/1").data)
+        self.assertIn(b"Add notes or question",self.owner.get("/learn/lectures/1").data)
+        self.assertIn(b"Delete category",self.owner.get("/learn/lessons/26").data)
         for path in ("/account","/account/settings/password","/account/settings/appearance"):
             self.assertEqual(self.owner.get(path).status_code,200,path)
         self.assertEqual(self.owner.get("/account/settings/username").status_code,403)

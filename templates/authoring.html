@@ -39,36 +39,40 @@
 <form class="panel stack" method="post" action="{{ url_for('learning.progression',cid=course.id) }}">{{ csrf() }}<input type="hidden" name="return_course" value="1">
 <fieldset><legend>Next course</legend><label class="check"><input type="radio" name="next_id" value="0" {% if not next_id %}checked{% endif %}>No automatic unlock</label>
 {% for c in targets %}<label class="check"><input type="radio" name="next_id" value="{{ c.id }}" {% if next_id==c.id %}checked{% endif %}>{{ c.level }} · {{ c.title }}</label>{% endfor %}</fieldset>
-<small>Unlock after published sets are studied and required assessments are passed or accepted.</small><button class="primary">Save progression</button></form>
+<small>Unlock after published lessons are studied and required assessments are passed or accepted.</small><button class="primary">Save progression</button></form>
 {% elif view=='enrollment' %}
 {{ page_title('Course enrollment') }}<p>{{ course.title }}</p>
 <div class="grouped">{% for s in students %}<form class="enroll-row" method="post" action="{{ url_for('learning.enroll',cid=course.id) }}">{{ csrf() }}<input type="hidden" name="student_id" value="{{ s.id }}"><input type="hidden" name="return_enrollment" value="1">{% if s.has_photo and s.username %}<img class="directory-avatar uploaded-avatar" src="{{ url_for('profile_photo',uid=s.id) }}" alt="">{% else %}<span class="directory-avatar teacher-avatar">{{ s.name[:1]|upper }}</span>{% endif %}<span>{{ s.name }}<small>{{ 'Enrolled' if s.enrolled else 'Not enrolled' }}</small></span><button name="action" value="{{ 'remove' if s.enrolled else 'add' }}">{{ 'Remove' if s.enrolled else 'Enroll' }}</button></form>{% else %}<p>No students yet.</p>{% endfor %}</div>
-{% elif view=='new_lesson' %}
-{{ page_title('Create lesson') }}<p>{{ course.title }}</p>
-<form class="panel stack" method="post" action="{{ url_for('learning.add_lesson',cid=course.id) }}">{{ csrf() }}<input type="hidden" name="direct" value="1">
-<label>Lesson title<input name="title" maxlength="120" required></label>
-<fieldset class="stack"><legend>Lesson type</legend>
-{{ type_choice('flashcards','Flashcards','Create cards with a front and back.',true) }}
-{{ type_choice('tests','Test','Build a question bank and set test rules.') }}
-{{ type_choice('assignments','Assignment','Write instructions and choose students.') }}
-{{ type_choice('lecture','Lecture','Combine notes and practice questions.') }}
+{% elif view=='new_category' %}
+{{ page_title('Create category') }}<p>{{ course.title }}</p>
+<form class="panel stack" method="post" action="{{ url_for('learning.add_lesson',cid=course.id) }}">{{ csrf() }}<input type="hidden" name="category_only" value="1">
+<label>Category name<input name="title" maxlength="120" required placeholder="Kanji, Vocabulary, Tests, Assignments" value="{{ request.args.get('name','')[:120] }}"></label>
+<fieldset class="stack"><legend>Content type</legend>
+{{ type_choice('flashcards','Lessons / flashcards','For categories such as Kanji and Vocabulary.',true) }}
+{{ type_choice('tests','Tests','Contains individual tests.') }}
+{{ type_choice('assignments','Assignments','Contains individual assignments.') }}
 </fieldset>
-<label class="check"><input type="checkbox" name="revision" value="1" checked>Include flashcards in daily revision</label>
-<button class="primary">Create lesson</button></form>
-{% elif view=='lesson_settings' %}
-{{ page_title('Lesson settings') }}
+<label class="check"><input type="checkbox" name="revision" value="1" checked>Include flashcard lessons in daily revision</label>
+<button class="primary">Create category</button></form>
+{% elif view=='category_settings' %}
+{{ page_title('Category settings') }}
 <form class="panel stack" method="post" action="{{ url_for('learning.edit_lesson',lid=lesson.id) }}">{{ csrf() }}
-<label>Title<input name="title" value="{{ lesson.title }}" maxlength="120" required></label>
-<p>Type · {{ kind|capitalize }}</p>
+<label>Category name<input name="title" value="{{ lesson.title }}" maxlength="120" required></label>
+<p>Content type · {{ kind|capitalize }}</p>
 {% if kind=='flashcards' %}<input type="hidden" name="revision_present" value="1"><label class="check"><input type="checkbox" name="revision" value="1" {% if revision %}checked{% endif %}>Include in daily revision</label>{% endif %}
-<button class="primary">Save lesson</button></form>
-<form class="actions" method="post" action="{{ url_for('learning.move_category',lid=lesson.id) }}">{{ csrf() }}<button name="direction" value="up">Move up</button><button name="direction" value="down">Move down</button></form>
-<form method="post" action="{{ url_for('learning.delete_lesson',lid=lesson.id) }}" data-confirm="Delete this lesson and its content?">{{ csrf() }}<button class="danger-button">Delete lesson</button></form>
+<button class="primary">Save category</button></form>
+<form method="post" action="{{ url_for('learning.delete_lesson',lid=lesson.id) }}" data-confirm="Delete this category and all its items?">{{ csrf() }}<button class="danger-button">Delete category</button></form>
+{% elif view=='new_flashcard_lesson' %}
+{{ page_title('Create lesson') }}<p>{{ lesson.title }}</p>
+<form class="panel stack" method="post" action="{{ url_for('learning.add_deck',lid=lesson.id) }}">{{ csrf() }}
+<label>Lesson title<input name="title" maxlength="120" required></label>
+<input type="hidden" name="category" value="{{ lesson.title[:60] }}">
+<button class="primary">Create lesson</button></form>
 {% elif view=='deck_settings' %}
-{{ page_title('Flashcard lesson settings') }}
+{{ page_title('Lesson settings') }}
 <form class="panel stack" method="post" action="{{ url_for('learning.edit_deck',did=deck.id) }}">{{ csrf() }}
 <label>Title<input name="title" value="{{ deck.title }}" maxlength="120" required></label>
-<label>Category<input name="category" value="{{ deck.category }}" maxlength="60" required></label>
+<input type="hidden" name="category" value="{{ deck.category }}">
 <label class="check"><input type="checkbox" name="published" value="1" {% if deck.published %}checked{% endif %}>Published</label>
 <button class="primary">Save settings</button></form>
 {% elif view in ['new_test','test_settings'] %}
