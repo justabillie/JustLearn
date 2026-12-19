@@ -9,8 +9,8 @@
 <title>JustLearn · 学</title>
 <link rel="icon" href="{{ url_for('static',filename='logo-crisp.svg') }}" type="image/svg+xml">
 <script src="{{ url_for('static',filename='theme.js') }}"></script>
-<link rel="stylesheet" href="{{ url_for('static',filename='style.css',v='speed22') }}">
-<script src="{{ url_for('static',filename='app.js',v='speed22') }}" defer></script>
+<link rel="stylesheet" href="{{ url_for('static',filename='style.css',v='author23') }}">
+<script src="{{ url_for('static',filename='app.js',v='author23') }}" defer></script>
 <script src="{{ url_for('static',filename='offline-store.js',v='19') }}" defer></script>
 <script src="{{ url_for('static',filename='offline-sync.js',v='19') }}" defer></script>
 </head>
@@ -19,7 +19,8 @@
 {% macro glyph(name) %}<svg class="glyph glyph-{{ name }}" viewBox="0 0 24 24" aria-hidden="true"><use href="{{ url_for('static',filename='ui-icons.svg',v='navigation15') }}#{{ name }}"></use></svg>{% endmacro %}
 {% set parent_url=none %}
 {% if g.user %}
-  {% if page=='person_profile' %}{% set parent_url=url_for('people') %}
+  {% if page=='authoring' %}{% set parent_url=author_back %}
+  {% elif page=='person_profile' %}{% set parent_url=url_for('people') %}
   {% elif page=='delete_student' %}{% set parent_url=url_for('person_profile',uid=target.id) %}
   {% elif page=='learning' %}
     {% if view=='course' %}{% set parent_url=url_for('learning.index') %}
@@ -36,6 +37,7 @@
     {% elif view=='activity' %}{% set parent_url=url_for('person_profile',uid=student.id) %}{% endif %}
   {% elif page=='rewards' and view=='avatar' %}{% set parent_url=url_for('learning.leaderboard') %}
   {% elif page=='notifications' %}{% set parent_url=url_for('home') %}
+  {% elif page=='account' and section %}{% set parent_url=url_for('account') %}
   {% elif page=='account' and g.user.role=='student' %}{% set parent_url=url_for('me') %}
   {% elif page in ['activate','forgot_password','reset_password'] %}{% set parent_url=url_for('account') %}{% endif %}
 {% elif page in ['activate','forgot_password','reset_password'] %}{% set parent_url=url_for('sign_in') %}{% endif %}
@@ -114,6 +116,8 @@
 {% elif page=='notifications' %}
 {{ page_title('Notifications') }}<div class="notification-toolbar"><small>{{ notices|selectattr('unread')|list|length }} unread</small><form method="post" action="{{ url_for('learning.read_notifications') }}">{{ csrf() }}<button name="key" value="all" {% if not notices|selectattr('unread')|list %}disabled{% endif %}>Mark all as read</button></form></div>
 {% for n in notices %}<form class="panel" method="post" action="{{ url_for('learning.read_notifications') }}">{{ csrf() }}<button class="notice-button" name="key" value="{{ n.key }}"><strong>{{ n.title }}</strong><small>{{ n.detail }}{% if n.unread %} · New{% endif %}</small></button></form>{% else %}<section class="study-empty"><img src="{{ url_for('static',filename='review-mascot.svg') }}" alt=""><h2>You're all caught up.</h2><p>New reminders and tasks will appear here.</p><a class="primary button-link" href="{{ url_for('learning.index') }}">{{ 'Courses' if g.user.role=='teacher' else 'Keep learning' }}</a></section>{% endfor %}
+{% elif page=='authoring' %}
+{% include 'authoring.html' %}
 {% elif page=='assessment' %}
 {% include 'assessment.html' %}
 {% elif page=='practice' %}
@@ -122,14 +126,23 @@
 {% elif page=='learning' %}
 {% include 'learning.html' %}
 {% elif page=='account' %}
+{% if not section %}
 {{ page_title('Account & security') }}{{ own_profile() }}
-<section class="grouped security-group">{% if g.user.role=='student' %}<details><summary>{{ glyph('me') }}<span>Username</span><small>@{{ g.user.username }}</small></summary><form class="stack" method="post" action="{{ url_for('change_username') }}">{{ csrf() }}<label>Username<input name="username" required maxlength="32" minlength="3" value="{{ g.user.username }}" data-username-check data-check-url="{{ url_for('username_available') }}" autocomplete="username" autocapitalize="none"></label><small id="username-status" role="status"></small><label>Current password<input type="password" name="current" required maxlength="128" autocomplete="current-password"></label><button class="primary">Save</button></form></details>{% endif %}
-<details {% if pw_request and pw_request.status in ['pending','approved'] %}open{% endif %}><summary>{{ glyph('lock') }}<span>Password</span>{% if pw_request and pw_request.status in ['pending','approved'] %}<small>{{ 'Requested' if pw_request.status=='pending' else 'Code ready' }}</small>{% endif %}</summary>
-<div class="security-content">{% if allowed %}<form action="{{ url_for('change_password') }}" method="post" class="stack">{{ csrf() }}<label>Current password<input name="current" type="password" required maxlength="128" autocomplete="current-password"></label><label>New password<input name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label><label>Confirm password<input name="confirm" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label><button class="primary">Save password</button></form>
-{% elif pw_request and pw_request.status=='pending' %}<small>Reset requested</small><a class="button-link" href="{{ url_for('reset_password') }}">Enter code</a>
+<div class="grouped security-group">
+{% for key,label,icon in [('username','Username','me'),('password','Password','lock'),('appearance','Appearance','sun')] if key!='username' or g.user.role=='student' %}
+<a class="list-row" href="{{ url_for('account',section=key) }}">{{ glyph(icon) }}<span class="row-copy"><strong>{{ label }}</strong></span><span class="chev">›</span></a>{% endfor %}</div>
+{% elif section=='username' %}
+{{ page_title('Username') }}
+<form class="panel stack" method="post" action="{{ url_for('change_username') }}">{{ csrf() }}<label>Username<input name="username" required maxlength="32" minlength="3" value="{{ g.user.username }}" data-username-check data-check-url="{{ url_for('username_available') }}" autocomplete="username" autocapitalize="none"></label><small id="username-status" role="status"></small><label>Current password<input type="password" name="current" required maxlength="128" autocomplete="current-password"></label><button class="primary">Save</button></form>
+{% elif section=='password' %}
+{{ page_title('Password') }}
+<div class="panel security-content">{% if allowed %}<form action="{{ url_for('change_password') }}" method="post" class="stack">{{ csrf() }}<label>Current password<input name="current" type="password" required maxlength="128" autocomplete="current-password"></label><label>New password<input name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label><label>Confirm password<input name="confirm" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label><button class="primary">Save password</button></form>
+{% elif pw_request and pw_request.status=='pending' %}<p>Reset requested</p><a class="button-link" href="{{ url_for('reset_password') }}">Enter code</a>
 {% elif pw_request and pw_request.status=='approved' %}<a class="primary button-link" href="{{ url_for('reset_password') }}">Enter reset code</a>
-{% else %}<form action="{{ url_for('password_request') }}" method="post">{{ csrf() }}<button class="primary">Request reset code</button></form><a class="button-link" href="{{ url_for('reset_password') }}">Enter code</a>{% endif %}</div></details>
-<details><summary>{{ glyph('sun') }}<span>Appearance</span><small id="appearance-value"></small></summary><div class="appearance-options" role="group" aria-label="Appearance">{% for mode in ['light','dark','system'] %}<button type="button" data-theme-choice="{{ mode }}">{{ mode|capitalize }}</button>{% endfor %}</div></details></section>
+{% else %}<form action="{{ url_for('password_request') }}" method="post">{{ csrf() }}<button class="primary">Request reset code</button></form><a class="button-link" href="{{ url_for('reset_password') }}">Enter code</a>{% endif %}</div>
+{% elif section=='appearance' %}
+{{ page_title('Appearance') }}<section class="panel"><div class="appearance-options" role="group" aria-label="Appearance">{% for mode in ['light','dark','system'] %}<button type="button" data-theme-choice="{{ mode }}">{{ mode|capitalize }}</button>{% endfor %}</div></section>
+{% endif %}
 
 {% endif %}
 </main>

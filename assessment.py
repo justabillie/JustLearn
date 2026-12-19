@@ -226,17 +226,79 @@ def register_assessment(bp,db,require,course,value,image):
         if not 1<=minutes<=180 or not 1<=limit<=50 or not 0<=mark<=100 or (closes and closes<=opens): raise ValueError("Check exam settings and dates.")
         return (title,opens,closes,minutes,limit,mark,int(request.form.get("required")=="1"),int(request.form.get("retake")=="1"))
 
+    def author(view,back,**kw):
+        return render_template("app.html",page="authoring",view=view,author_back=back,
+                               local_date=local_date,now=now(),**kw)
+
+    def author_lesson(cid,kind):
+        lid=request.args.get("lid",type=int)
+        if lid and not db().execute("SELECT 1 FROM lessons l JOIN category_rules r ON r.lesson_id=l.id WHERE l.id=? AND l.course_id=? AND r.kind=?",(lid,cid,kind)).fetchone():
+            abort(404)
+        return lid
+
+    @bp.get("/courses/<int:cid>/tests/new")
+    @require("teacher")
+    def new_test(cid):
+        c=course(cid,True);lid=author_lesson(cid,"tests")
+        return author("new_test",url_for("learning.lesson_detail",lid=lid) if lid else url_for("learning.assessments",cid=cid),course=c,lid=lid)
+
+    @bp.get("/exams/<int:eid>/settings")
+    @require("teacher")
+    def test_settings(eid):
+        e,c=exam(eid,True)
+        return author("test_settings",url_for("learning.exam_detail",eid=eid),exam=e,course=c)
+
+    @bp.get("/exams/<int:eid>/questions/new")
+    @require("teacher")
+    def new_question(eid):
+        e,c=exam(eid,True)
+        kind=request.args.get("kind","mcq")
+        if kind not in ("mcq","true_false","multiple","matching","fill","short","essay"): abort(400)
+        locked=bool(db().execute("SELECT 1 FROM attempts WHERE exam_id=?",(eid,)).fetchone())
+        return author("new_question",url_for("learning.exam_detail",eid=eid),exam=e,kind=kind,locked=locked)
+
+    @bp.get("/courses/<int:cid>/assignments/new")
+    @require("teacher")
+    def new_assignment(cid):
+        c=course(cid,True);lid=author_lesson(cid,"assignments")
+        return author("new_assignment",url_for("learning.lesson_detail",lid=lid) if lid else url_for("learning.assessments",cid=cid),
+                      course=c,lid=lid,students=course_students(cid))
+
+    @bp.route("/assignments/<int:aid>/settings",methods=["GET","POST"])
+    @require("teacher")
+    def assignment_settings(aid):
+        a,c=assignment(aid,True)
+        if request.method=="POST":
+            try:
+                title=value("title",120);instructions=value("instructions",8000,False)
+                pic=image("prompt",a["image"]);due=parse_date("due")
+                if not (instructions or pic): raise ValueError("Add instructions or an image.")
+            except ValueError as ex:
+                flash(str(ex));return redirect(url_for("learning.assignment_settings",aid=aid))
+            con=db();con.execute("BEGIN IMMEDIATE")
+            if con.execute("SELECT 1 FROM submissions WHERE assignment_id=?",(aid,)).fetchone():
+                con.rollback();flash("Assignment settings are locked after a submission.");return redirect(url_for("learning.assignment_detail",aid=aid))
+            con.execute("UPDATE assignments SET title=?,instructions=?,image=?,due=?,required=?,published=? WHERE id=?",
+                        (title,instructions,pic,due,int(request.form.get("required")=="1"),int(request.form.get("published")=="1"),aid))
+            con.commit();return redirect(url_for("learning.assignment_detail",aid=aid))
+        return author("assignment_settings",url_for("learning.assignment_detail",aid=aid),assignment=a,course=c)
+
     @bp.post("/courses/<int:cid>/exams")
     @require("teacher")
     def create_exam(cid):
         course(cid,True)
         try: fields=exam_fields();policy=policy_fields()
-        except ValueError as e: flash(str(e));return redirect(url_for("learning.assessments"))
+        except ValueError as e:
+            flash(str(e))
+            if request.form.get("builder")=="1": return redirect(url_for("learning.new_test",cid=cid,lid=request.form.get("lid",type=int)))
+            return redirect(url_for("learning.assessments"))
         eid=db().execute("INSERT INTO exams(course_id,title,opens,closes,minutes,max_attempts,pass_mark,required,retake) VALUES(?,?,?,?,?,?,?,?,?)",(cid,*fields)).lastrowid
         db().execute("INSERT INTO exam_policy VALUES(?,?,?,?)",(eid,*policy))
         lid=category_id(cid,"tests")
         if lid: db().execute("INSERT INTO exam_categories VALUES(?,?)",(eid,lid))
-        db().commit();return redirect(url_for("learning.exam_detail",eid=eid))
+        db().commit()
+        if request.form.get("builder")=="1": return redirect(url_for("learning.new_question",eid=eid))
+        return redirect(url_for("learning.exam_detail",eid=eid))
 
     @bp.get("/exams/<int:eid>")
     @require()
@@ -271,6 +333,18 @@ def register_assessment(bp,db,require,course,value,image):
         con.execute("INSERT INTO exam_policy VALUES(?,?,?,?) ON CONFLICT(exam_id) DO UPDATE SET draw_count=excluded.draw_count,manual=excluded.manual,practice=excluded.practice",(eid,*policy))
         con.commit();return redirect(url_for("learning.exam_detail",eid=eid))
 
+    @bp.post("/exams/<int:eid>/publish")
+    @require("teacher")
+    def publish_test(eid):
+        e,c=exam(eid,True);con=db();con.execute("BEGIN IMMEDIATE")
+        if con.execute("SELECT 1 FROM attempts WHERE exam_id=? AND submitted IS NULL",(eid,)).fetchone():
+            con.rollback();flash("Wait until active attempts are submitted or expired.")
+        elif not e["published"] and con.execute("SELECT COUNT(*) FROM questions WHERE exam_id=?",(eid,)).fetchone()[0]<max(1,e["draw_count"]):
+            con.rollback();flash("Add enough questions before publishing.")
+        else:
+            con.execute("UPDATE exams SET published=? WHERE id=?",(int(not e["published"]),eid));con.commit()
+        return redirect(url_for("learning.exam_detail",eid=eid))
+
     @bp.post("/exams/<int:eid>/questions")
     @require("teacher")
     def add_question(eid):
@@ -279,12 +353,17 @@ def register_assessment(bp,db,require,course,value,image):
             prompt=value("prompt",6000,False);pic=image("question")
             if not (prompt or pic):raise ValueError("Enter question text or an image.")
             options,correct=author_question(request.form)
-        except ValueError as ex: flash(str(ex));return redirect(url_for("learning.exam_detail",eid=eid))
+        except ValueError as ex:
+            flash(str(ex))
+            if request.form.get("builder")=="1": return redirect(url_for("learning.new_question",eid=eid,kind=request.form.get("kind","mcq")))
+            return redirect(url_for("learning.exam_detail",eid=eid))
         con=db();con.execute("BEGIN IMMEDIATE")
         if con.execute("SELECT 1 FROM attempts WHERE exam_id=?",(eid,)).fetchone():
             con.rollback();flash("Question bank is locked after the first attempt. Create a new test for changes.");return redirect(url_for("learning.exam_detail",eid=eid))
         con.execute("INSERT INTO questions(exam_id,prompt,image,options,correct) VALUES(?,?,?,?,?)",(eid,prompt,pic,json.dumps(options,ensure_ascii=False),correct))
-        con.commit();return redirect(url_for("learning.exam_detail",eid=eid))
+        con.commit()
+        if request.form.get("builder")=="1": return redirect(url_for("learning.exam_detail",eid=eid))
+        return redirect(url_for("learning.exam_detail",eid=eid))
 
     @bp.post("/questions/<int:qid>/delete")
     @require("teacher")
@@ -397,7 +476,10 @@ def register_assessment(bp,db,require,course,value,image):
             title=value("title",120);instructions=value("instructions",8000,False);pic=image("prompt");due=parse_date("due")
             if not (instructions or pic): raise ValueError("Add instructions or an image.")
             mode,selected=audience_selection(cid)
-        except ValueError as ex: flash(str(ex));return redirect(url_for("learning.assessments",cid=cid))
+        except ValueError as ex:
+            flash(str(ex))
+            if request.form.get("builder")=="1": return redirect(url_for("learning.new_assignment",cid=cid,lid=request.form.get("lid",type=int)))
+            return redirect(url_for("learning.assessments",cid=cid))
         lid=category_id(cid,"assignments")
         aid=db().execute("INSERT INTO assignments(course_id,title,instructions,image,due,required,published) VALUES(?,?,?,?,?,?,?)",(cid,title,instructions,pic,due,int(request.form.get("required")=="1"),int(request.form.get("published")=="1"))).lastrowid
         if lid: db().execute("INSERT INTO assignment_categories VALUES(?,?)",(aid,lid))
@@ -494,6 +576,16 @@ def register_assessment(bp,db,require,course,value,image):
             unlock(s["student_id"],c["id"])
         con.commit();return redirect(url_for("learning.assignment_detail",aid=a["id"]))
 
+    @bp.get("/courses/<int:cid>/progression")
+    @require("teacher")
+    def progression_settings(cid):
+        c=course(cid,True)
+        levels=["N5","N4","N3","N2"];index=levels.index(c["level"])
+        targets=db().execute("SELECT * FROM courses WHERE teacher_id=? AND level=? ORDER BY title",
+            (c["teacher_id"],levels[index+1])).fetchall() if index+1<len(levels) else []
+        row=db().execute("SELECT next_id FROM course_progression WHERE course_id=?",(cid,)).fetchone()
+        return author("progression",url_for("learning.course_detail",cid=cid),course=c,targets=targets,next_id=row[0] if row else 0)
+
     @bp.post("/courses/<int:cid>/progression")
     @require("teacher")
     def progression(cid):
@@ -505,4 +597,6 @@ def register_assessment(bp,db,require,course,value,image):
             levels=["N5","N4","N3","N2"]
             if levels.index(target["level"])!=levels.index(c["level"])+1 or target["teacher_id"]!=c["teacher_id"]: abort(400)
             db().execute("INSERT INTO course_progression VALUES(?,?) ON CONFLICT(course_id) DO UPDATE SET next_id=excluded.next_id",(cid,dest))
-        db().commit();return redirect(url_for("learning.assessments"))
+        db().commit()
+        if request.form.get("return_course")=="1": return redirect(url_for("learning.course_detail",cid=cid))
+        return redirect(url_for("learning.assessments"))

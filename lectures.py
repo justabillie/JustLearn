@@ -47,6 +47,15 @@ def register_lectures(bp,db,require,lesson):
         if published and not db().execute("SELECT 1 FROM lecture_blocks WHERE lecture_id=?",(aid,)).fetchone():abort(400)
         db().execute("UPDATE lectures SET published=? WHERE id=?",(published,aid));db().commit()
         return redirect(url_for("learning.lecture",aid=aid))
+    @bp.get("/lectures/<int:aid>/blocks/new")
+    @require("teacher")
+    def new_block(aid):
+        a,l,c=get(aid,True)
+        kind=request.args.get("kind","note")
+        if kind not in KINDS: abort(400)
+        return render_template("app.html",page="authoring",view="new_block",
+            author_back=url_for("learning.lecture",aid=aid),lecture=a,kind=kind)
+
     @bp.post("/lectures/<int:aid>/blocks")
     @require("teacher")
     def add_block(aid):

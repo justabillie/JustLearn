@@ -161,15 +161,11 @@ def register_learning(app, db, require):
         instructor=db().execute("""SELECT u.id,u.name,u.username,
             EXISTS(SELECT 1 FROM profile_photos p WHERE p.user_id=u.id) AS has_photo
             FROM users u WHERE u.id=?""",(c["teacher_id"],)).fetchone()
-        lessons=db().execute("SELECT l.*,COALESCE(r.kind,'flashcards') AS kind,COALESCE(r.revision,1) AS revision FROM lessons l LEFT JOIN category_rules r ON r.lesson_id=l.id WHERE l.course_id=? ORDER BY l.position",(cid,)).fetchall()
+        lessons=db().execute("""SELECT l.*,CASE WHEN COALESCE(r.kind,'flashcards')='flashcards'
+          AND EXISTS(SELECT 1 FROM lectures a WHERE a.lesson_id=l.id)
+          AND NOT EXISTS(SELECT 1 FROM decks d WHERE d.lesson_id=l.id) THEN 'lecture'
+          ELSE COALESCE(r.kind,'flashcards') END AS kind,COALESCE(r.revision,1) AS revision FROM lessons l LEFT JOIN category_rules r ON r.lesson_id=l.id WHERE l.course_id=? ORDER BY l.position""",(cid,)).fetchall()
         students=[]
-        if g.user["owner"]:
-            students=db().execute("""SELECT u.id,u.name,u.username,
-                EXISTS(SELECT 1 FROM profile_photos p WHERE p.user_id=u.id) AS has_photo,
-                EXISTS(SELECT 1 FROM enrollments
-                WHERE student_id=u.id AND course_id=?) AS enrolled FROM users u
-                WHERE u.role='student' AND (?=1 OR u.created_by=?) AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id) ORDER BY u.name,u.id""",
-                (cid,g.user["owner"],g.user["id"])).fetchall()
         if g.user["role"]=="student":
             counts={r["lesson_id"]:dict(total=r["total"],done=r["done"]) for r in db().execute("""SELECT d.lesson_id,COUNT(d.id) total,COUNT(sd.deck_id) done
                  FROM decks d JOIN lessons l ON l.id=d.lesson_id
@@ -235,7 +231,59 @@ def register_learning(app, db, require):
         else:
             db().execute("INSERT OR IGNORE INTO enrollments VALUES(?,?)",(cid,uid))
         db().commit()
+        if request.form.get("return_enrollment")=="1": return redirect(url_for("learning.course_enrollment",cid=cid))
         return redirect(url_for("learning.course_detail",cid=cid))
+
+    def author(view,back,**kw):
+        return render_template("app.html",page="authoring",view=view,author_back=back,**kw)
+
+    @bp.get("/courses/new")
+    @require("teacher")
+    def new_course():
+        return author("new_course",url_for("learning.index"))
+
+    @bp.get("/courses/<int:cid>/settings")
+    @require("teacher")
+    def course_settings(cid):
+        c=course(cid,True)
+        return author("course_settings",url_for("learning.course_detail",cid=cid),course=c)
+
+    @bp.get("/courses/<int:cid>/enrollment")
+    @require("owner")
+    def course_enrollment(cid):
+        c=course(cid,True)
+        students=db().execute("""SELECT u.id,u.name,u.username,
+          EXISTS(SELECT 1 FROM profile_photos p WHERE p.user_id=u.id) AS has_photo,
+          EXISTS(SELECT 1 FROM enrollments WHERE student_id=u.id AND course_id=?) AS enrolled
+          FROM users u WHERE u.role='student' AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id)
+          ORDER BY u.name,u.id""",(cid,)).fetchall()
+        return author("enrollment",url_for("learning.course_detail",cid=cid),course=c,students=students)
+
+    @bp.get("/courses/<int:cid>/lessons/new")
+    @require("teacher")
+    def new_lesson(cid):
+        c=course(cid,True)
+        return author("new_lesson",url_for("learning.course_detail",cid=cid),course=c)
+
+    @bp.get("/lessons/<int:lid>/settings")
+    @require("teacher")
+    def lesson_settings(lid):
+        l,c=lesson(lid,True)
+        r=db().execute("SELECT * FROM category_rules WHERE lesson_id=?",(lid,)).fetchone()
+        return author("lesson_settings",url_for("learning.lesson_detail",lid=lid),lesson=l,revision=r["revision"] if r else 1,kind=("lecture" if db().execute("SELECT 1 FROM lectures WHERE lesson_id=?",(lid,)).fetchone()
+                      and not db().execute("SELECT 1 FROM decks WHERE lesson_id=?",(lid,)).fetchone() else r["kind"] if r else "flashcards"))
+
+    @bp.get("/decks/<int:did>/settings")
+    @require("teacher")
+    def deck_settings(did):
+        d,l,c=deck(did,True)
+        return author("deck_settings",url_for("learning.deck_detail",did=did),deck=d)
+
+    @bp.get("/decks/<int:did>/cards/new")
+    @require("teacher")
+    def new_card(did):
+        d,l,c=deck(did,True)
+        return page("new_card",deck=d)
 
     @bp.post("/courses/<int:cid>/lessons")
     @require("teacher")
@@ -247,10 +295,20 @@ def register_learning(app, db, require):
         con=db(); con.execute("BEGIN IMMEDIATE")
         n=con.execute("SELECT COALESCE(MAX(position),0)+1 FROM lessons WHERE course_id=?",(cid,)).fetchone()[0]
         kind=request.form.get("kind","flashcards")
-        if kind not in ("flashcards","tests","assignments"): abort(400)
+        if kind not in ("flashcards","tests","assignments","lecture"): abort(400)
+        stored_kind="flashcards" if kind=="lecture" else kind
         lid=con.execute("INSERT INTO lessons(course_id,position,title) VALUES(?,?,?)",(cid,n,title)).lastrowid
-        con.execute("INSERT INTO category_rules VALUES(?,?,?)",(lid,kind,int(kind=="flashcards" and request.form.get("revision","1")=="1")))
+        con.execute("INSERT INTO category_rules VALUES(?,?,?)",(lid,stored_kind,int(kind=="flashcards" and request.form.get("revision","0" if request.form.get("direct")=="1" else "1")=="1")))
+        if kind=="lecture":
+            aid=con.execute("INSERT INTO lectures(lesson_id,title) VALUES(?,?)",(lid,title)).lastrowid
+        if request.form.get("direct")=="1" and kind=="flashcards":
+            con.execute("INSERT INTO decks(lesson_id,title,category) VALUES(?,?,?)",(lid,title,"Mixed"))
         con.commit()
+        if request.form.get("direct")=="1":
+            if kind=="lecture": return redirect(url_for("learning.lecture",aid=aid))
+            if kind=="tests": return redirect(url_for("learning.new_test",cid=cid,lid=lid))
+            if kind=="assignments": return redirect(url_for("learning.new_assignment",cid=cid,lid=lid))
+            return redirect(url_for("learning.lesson_detail",lid=lid))
         return redirect(url_for("learning.course_detail",cid=cid))
 
     @bp.post("/courses/<int:cid>/remove-empty-legacy")
@@ -299,6 +357,7 @@ def register_learning(app, db, require):
             (int(teacher),student,int(teacher),student,lid,int(teacher))).fetchall()
         rule=db().execute("SELECT * FROM category_rules WHERE lesson_id=?",(lid,)).fetchone()
         kind=rule["kind"] if rule else "flashcards"
+        if kind=="flashcards" and not rows and db().execute("SELECT 1 FROM lectures WHERE lesson_id=?",(lid,)).fetchone(): kind="lecture"
         decks=[dict(r,locked=bool(r["locked"]),complete=bool(r["complete"])) for r in rows]
         if not teacher:
             reviewed=dict(db().execute("""SELECT ca.deck_id,COUNT(*) FROM cards ca JOIN card_progress cp ON cp.card_id=ca.id
@@ -321,7 +380,7 @@ def register_learning(app, db, require):
         con.execute("UPDATE lessons SET title=? WHERE id=?",(title,lid))
         old=con.execute("SELECT kind FROM category_rules WHERE lesson_id=?",(lid,)).fetchone()
         kind=old["kind"] if old else "flashcards"
-        if "revision" in request.form:
+        if "revision" in request.form or "revision_present" in request.form:
             con.execute("INSERT INTO category_rules VALUES(?,?,?) ON CONFLICT(lesson_id) DO UPDATE SET revision=excluded.revision",(lid,kind,int(kind=="flashcards" and request.form.get("revision")=="1")))
         con.commit()
         return redirect(url_for("learning.lesson_detail",lid=lid))
@@ -401,7 +460,7 @@ def register_learning(app, db, require):
     @bp.post("/decks/<int:did>/edit")
     @require("teacher")
     def edit_deck(did):
-        deck(did,True)
+        d,l,c=deck(did,True)
         try: title=value("title",120); category=value("category",60)
         except ValueError as e:
             flash(str(e)); return redirect(url_for("learning.deck_detail",did=did))
@@ -410,6 +469,7 @@ def register_learning(app, db, require):
             flash("Add at least one card before publishing.")
         else:
             db().execute("UPDATE decks SET title=?,category=?,published=? WHERE id=?",(title,category,published,did)); db().commit()
+        if request.form.get("return_lesson")=="1": return redirect(url_for("learning.lesson_detail",lid=l["id"]))
         return redirect(url_for("learning.deck_detail",did=did))
 
     def save_card(did, old=None):

@@ -1,0 +1,123 @@
+{% macro type_choice(value,label,description,checked=false) %}
+<label class="author-choice"><input type="radio" name="kind" value="{{ value }}" {% if checked %}checked{% endif %} required><span><strong>{{ label }}</strong><small>{{ description }}</small></span></label>
+{% endmacro %}
+{% macro test_fields(e=none) %}
+<label>Test title<input name="title" maxlength="120" required value="{{ e.title if e else '' }}"></label>
+<label>Opens (Myanmar time)<input type="datetime-local" name="opens" required value="{{ local_date(e.opens if e else now) }}"></label>
+<label>Closes (optional)<input type="datetime-local" name="closes" value="{{ local_date(e.closes) if e else '' }}"></label>
+<label>Duration in minutes<input type="number" name="minutes" min="1" max="180" value="{{ e.minutes if e else 15 }}" required></label>
+<label>Maximum attempts<input type="number" name="max_attempts" min="1" max="50" value="{{ e.max_attempts if e else 2 }}" required></label>
+<label>Pass mark (%)<input type="number" name="pass_mark" min="0" max="100" value="{{ e.pass_mark if e else 70 }}" required></label>
+<label>Questions per attempt (0 = all)<input type="number" name="draw_count" min="0" max="500" value="{{ e.draw_count if e else 0 }}"></label>
+<label class="check"><input type="checkbox" name="required" value="1" {% if not e or e.required %}checked{% endif %}>Required for next level</label>
+<label class="check"><input type="checkbox" name="retake" value="1" {% if not e or e.retake %}checked{% endif %}>Require retake after failure</label>
+<label class="check"><input type="checkbox" name="manual" value="1" {% if e and e.manual %}checked{% endif %}>Teacher reviews grades</label>
+<label class="check"><input type="checkbox" name="practice" value="1" {% if e and e.practice %}checked{% endif %}>Allow practice after passing</label>
+{% endmacro %}
+{% macro assignment_fields(a=none) %}
+<label>Title<input name="title" maxlength="120" required value="{{ a.title if a else '' }}"></label>
+<label>Instructions<textarea name="instructions" maxlength="8000" rows="6">{{ a.instructions if a else '' }}</textarea></label>
+<label>Optional image<input type="file" name="prompt_image" accept="image/png,image/jpeg,image/webp"></label>
+<label>Due date (Myanmar time, optional)<input type="datetime-local" name="due" value="{{ local_date(a.due) if a else '' }}"></label>
+<label class="check"><input type="checkbox" name="required" value="1" {% if not a or a.required %}checked{% endif %}>Required for next level</label>
+{% endmacro %}
+{% if view=='new_course' %}
+{{ page_title('Create course') }}
+<form class="panel stack" method="post" action="{{ url_for('learning.create_course') }}">{{ csrf() }}
+<label>Course title<input name="title" maxlength="120" required></label>
+<fieldset><legend>Level</legend>{% for l in ['N5','N4','N3','N2'] %}<label class="check"><input type="radio" name="level" value="{{ l }}" {% if loop.first %}checked{% endif %}>{{ l }}</label>{% endfor %}</fieldset>
+<button class="primary">Create course</button></form>
+{% elif view=='course_settings' %}
+{{ page_title('Course settings') }}
+<form class="panel stack" method="post" action="{{ url_for('learning.edit_course',cid=course.id) }}">{{ csrf() }}
+<label>Title<input name="title" value="{{ course.title }}" maxlength="120" required></label>
+<label class="check"><input type="checkbox" name="published" value="1" {% if course.published %}checked{% endif %}>Published</label>
+<button class="primary">Save course</button></form>
+<a class="danger-link" href="{{ url_for('learning.delete_course',cid=course.id) }}">Delete course</a>
+{% elif view=='progression' %}
+{{ page_title('Course progression') }}<p>{{ course.title }}</p>
+<form class="panel stack" method="post" action="{{ url_for('learning.progression',cid=course.id) }}">{{ csrf() }}<input type="hidden" name="return_course" value="1">
+<fieldset><legend>Next course</legend><label class="check"><input type="radio" name="next_id" value="0" {% if not next_id %}checked{% endif %}>No automatic unlock</label>
+{% for c in targets %}<label class="check"><input type="radio" name="next_id" value="{{ c.id }}" {% if next_id==c.id %}checked{% endif %}>{{ c.level }} · {{ c.title }}</label>{% endfor %}</fieldset>
+<small>Unlock after published sets are studied and required assessments are passed or accepted.</small><button class="primary">Save progression</button></form>
+{% elif view=='enrollment' %}
+{{ page_title('Course enrollment') }}<p>{{ course.title }}</p>
+<div class="grouped">{% for s in students %}<form class="enroll-row" method="post" action="{{ url_for('learning.enroll',cid=course.id) }}">{{ csrf() }}<input type="hidden" name="student_id" value="{{ s.id }}"><input type="hidden" name="return_enrollment" value="1">{% if s.has_photo and s.username %}<img class="directory-avatar uploaded-avatar" src="{{ url_for('profile_photo',uid=s.id) }}" alt="">{% else %}<span class="directory-avatar teacher-avatar">{{ s.name[:1]|upper }}</span>{% endif %}<span>{{ s.name }}<small>{{ 'Enrolled' if s.enrolled else 'Not enrolled' }}</small></span><button name="action" value="{{ 'remove' if s.enrolled else 'add' }}">{{ 'Remove' if s.enrolled else 'Enroll' }}</button></form>{% else %}<p>No students yet.</p>{% endfor %}</div>
+{% elif view=='new_lesson' %}
+{{ page_title('Create lesson') }}<p>{{ course.title }}</p>
+<form class="panel stack" method="post" action="{{ url_for('learning.add_lesson',cid=course.id) }}">{{ csrf() }}<input type="hidden" name="direct" value="1">
+<label>Lesson title<input name="title" maxlength="120" required></label>
+<fieldset class="stack"><legend>Lesson type</legend>
+{{ type_choice('flashcards','Flashcards','Create cards with a front and back.',true) }}
+{{ type_choice('tests','Test','Build a question bank and set test rules.') }}
+{{ type_choice('assignments','Assignment','Write instructions and choose students.') }}
+{{ type_choice('lecture','Lecture','Combine notes and practice questions.') }}
+</fieldset>
+<label class="check"><input type="checkbox" name="revision" value="1" checked>Include flashcards in daily revision</label>
+<button class="primary">Create lesson</button></form>
+{% elif view=='lesson_settings' %}
+{{ page_title('Lesson settings') }}
+<form class="panel stack" method="post" action="{{ url_for('learning.edit_lesson',lid=lesson.id) }}">{{ csrf() }}
+<label>Title<input name="title" value="{{ lesson.title }}" maxlength="120" required></label>
+<p>Type · {{ kind|capitalize }}</p>
+{% if kind=='flashcards' %}<input type="hidden" name="revision_present" value="1"><label class="check"><input type="checkbox" name="revision" value="1" {% if revision %}checked{% endif %}>Include in daily revision</label>{% endif %}
+<button class="primary">Save lesson</button></form>
+<form class="actions" method="post" action="{{ url_for('learning.move_category',lid=lesson.id) }}">{{ csrf() }}<button name="direction" value="up">Move up</button><button name="direction" value="down">Move down</button></form>
+<form method="post" action="{{ url_for('learning.delete_lesson',lid=lesson.id) }}" data-confirm="Delete this lesson and its content?">{{ csrf() }}<button class="danger-button">Delete lesson</button></form>
+{% elif view=='deck_settings' %}
+{{ page_title('Flashcard lesson settings') }}
+<form class="panel stack" method="post" action="{{ url_for('learning.edit_deck',did=deck.id) }}">{{ csrf() }}
+<label>Title<input name="title" value="{{ deck.title }}" maxlength="120" required></label>
+<label>Category<input name="category" value="{{ deck.category }}" maxlength="60" required></label>
+<label class="check"><input type="checkbox" name="published" value="1" {% if deck.published %}checked{% endif %}>Published</label>
+<button class="primary">Save settings</button></form>
+{% elif view in ['new_test','test_settings'] %}
+{{ page_title('Create test' if view=='new_test' else 'Test settings') }}
+<form class="panel stack" method="post" action="{{ url_for('learning.create_exam',cid=course.id) if view=='new_test' else url_for('learning.edit_exam',eid=exam.id) }}">{{ csrf() }}
+{% if view=='new_test' %}<input type="hidden" name="builder" value="1">{% if lid %}<input type="hidden" name="lid" value="{{ lid }}">{% endif %}{% endif %}
+{{ test_fields(exam if view=='test_settings' else none) }}
+{% if view=='test_settings' %}<label class="check"><input type="checkbox" name="published" value="1" {% if exam.published %}checked{% endif %}>Published</label>{% endif %}
+<button class="primary">{{ 'Continue to questions' if view=='new_test' else 'Save settings' }}</button></form>
+{% elif view=='new_question' %}
+{{ page_title('Add question') }}<p>{{ exam.title }}</p>
+{% if locked %}<p>Questions are locked after the first attempt.</p>{% else %}
+{% set kinds=[('mcq','Single choice'),('true_false','True / false'),('multiple','Multiple select'),('matching','Matching'),('fill','Fill in the blank'),('short','Short answer'),('essay','Essay')] %}
+<nav class="author-types" aria-label="Question type">{% for key,label in kinds %}<a {% if key==kind %}aria-current="page"{% endif %} href="{{ url_for('learning.new_question',eid=exam.id,kind=key) }}">{{ label }}</a>{% endfor %}</nav>
+<form class="panel stack" method="post" enctype="multipart/form-data" action="{{ url_for('learning.add_question',eid=exam.id) }}">{{ csrf() }}
+<input type="hidden" name="builder" value="1"><input type="hidden" name="kind" value="{{ kind }}">
+<label>Question<textarea name="prompt" maxlength="6000" rows="4"></textarea></label>
+<label>Optional image<input type="file" name="question_image" accept="image/png,image/jpeg,image/webp"></label>
+{% if kind in ['mcq','multiple'] %}
+<fieldset class="stack"><legend>Choices</legend><small>{{ 'Check every correct choice.' if kind=='multiple' else 'Select the correct choice.' }} Enter at least two choices.</small>
+{% for n in range(6) %}<div class="choice-input"><input type="{{ 'checkbox' if kind=='multiple' else 'radio' }}" name="correct_choice" value="{{ n }}" aria-label="Choice {{ n+1 }} is correct" {% if n==0 and kind=='mcq' %}checked{% endif %}><input name="choice" maxlength="1000" aria-label="Choice {{ n+1 }}" placeholder="Choice {{ n+1 }}" {% if n<2 %}required{% endif %}></div>{% endfor %}</fieldset>
+{% elif kind=='true_false' %}
+<fieldset><legend>Correct answer</legend><label class="check"><input type="radio" name="key" value="1" checked>True</label><label class="check"><input type="radio" name="key" value="2">False</label></fieldset>
+{% elif kind=='matching' %}
+<fieldset class="stack"><legend>Matching pairs</legend>{% for n in range(4) %}<div class="choice-input"><input name="left" maxlength="500" placeholder="Left {{ n+1 }}" aria-label="Left {{ n+1 }}" {% if n<2 %}required{% endif %}><input name="right" maxlength="500" placeholder="Right {{ n+1 }}" aria-label="Right {{ n+1 }}" {% if n<2 %}required{% endif %}></div>{% endfor %}</fieldset>
+{% elif kind in ['fill','short'] %}
+<label>Accepted answers, one per line<textarea name="key" required rows="4"></textarea></label>
+{% else %}<label>Grading guide (optional)<textarea name="key" maxlength="4000" rows="4"></textarea></label><small>Essays require teacher grading.</small>{% endif %}
+<button class="primary">Add question</button></form>{% endif %}
+{% elif view=='new_block' %}
+{{ page_title('Add to lecture') }}<p>{{ lecture.title }}</p>
+{% set kinds=[('note','Notes'),('mcq','Single choice'),('true_false','True / false'),('multiple','Multiple select'),('fill','Fill in the blank'),('short','Short answer')] %}
+<nav class="author-types" aria-label="Content type">{% for key,label in kinds %}<a {% if key==kind %}aria-current="page"{% endif %} href="{{ url_for('learning.new_block',aid=lecture.id,kind=key) }}">{{ label }}</a>{% endfor %}</nav>
+<form class="panel stack" method="post" action="{{ url_for('learning.add_block',aid=lecture.id) }}">{{ csrf() }}<input type="hidden" name="kind" value="{{ kind }}">
+<label>{{ 'Notes' if kind=='note' else 'Question' }}<textarea name="body" maxlength="12000" rows="6" required></textarea></label>
+{% if kind in ['mcq','multiple'] %}<label>Choices, one per line<textarea name="options" required></textarea></label>{% endif %}
+{% if kind in ['mcq','multiple','true_false'] %}<label>Correct choice {{ 'numbers, comma separated' if kind=='multiple' else 'number' }}<input name="answer" required placeholder="{{ '1 or 1,3' if kind=='multiple' else '1 or 2' }}"></label>
+{% elif kind in ['fill','short'] %}<label>Accepted answers, one per line<textarea name="answer" required></textarea></label>{% endif %}
+<button class="primary">Add to lecture</button></form>
+{% elif view in ['new_assignment','assignment_settings'] %}
+{{ page_title('Create assignment' if view=='new_assignment' else 'Assignment settings') }}
+<form class="panel stack" method="post" enctype="multipart/form-data" action="{{ url_for('learning.create_assignment',cid=course.id) if view=='new_assignment' else url_for('learning.assignment_settings',aid=assignment.id) }}">{{ csrf() }}
+{% if view=='new_assignment' %}<input type="hidden" name="builder" value="1">{% endif %}
+{% if view=='new_assignment' and lid %}<input type="hidden" name="lid" value="{{ lid }}">{% endif %}
+{{ assignment_fields(assignment if view=='assignment_settings' else none) }}
+{% if view=='new_assignment' %}
+<fieldset class="stack"><legend>Assign to</legend><label class="check"><input type="radio" name="audience" value="all" checked>All enrolled students</label><label class="check"><input type="radio" name="audience" value="selected">Specific students</label>
+{% for s in students %}<label class="check"><input type="checkbox" name="student_ids" value="{{ s.id }}">{{ s.name }}</label>{% else %}<small>No students enrolled yet.</small>{% endfor %}</fieldset>
+{% endif %}
+<label class="check"><input type="checkbox" name="published" value="1" {% if view=='assignment_settings' and assignment.published %}checked{% endif %}>Publish now</label>
+<button class="primary">{{ 'Create assignment' if view=='new_assignment' else 'Save assignment' }}</button></form>
+{% endif %}

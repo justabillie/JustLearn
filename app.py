@@ -734,12 +734,15 @@ def create_app(config=None):
         flash("Student account permanently deleted.")
         return redirect(url_for("people"))
 
-    @app.get("/account")
+    @app.get("/account",defaults={"section":None})
+    @app.get("/account/settings/<section>")
     @require()
-    def account():
+    def account(section):
+        if section not in (None,"username","password","appearance"): abort(404)
+        if section=="username" and g.user["role"]!="student": abort(403)
         row=db().execute("SELECT * FROM password_requests WHERE user_id=?",(g.user["id"],)).fetchone()
         allowed=bool(g.user["owner"])
-        return render_template("app.html",page="account",pw_request=row,allowed=allowed)
+        return render_template("app.html",page="account",pw_request=row,allowed=allowed,section=section)
 
     @app.post("/account/request")
     @require()

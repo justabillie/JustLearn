@@ -122,3 +122,10 @@ html.jl-navigating::before{content:"";position:fixed;z-index:999;top:0;left:0;he
 .notification-toolbar{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin:1.25rem 0 1.5rem}
 .notification-toolbar form{margin:0}
 .notification-toolbar button:disabled{opacity:.55;cursor:default}
+
+.author-choice{display:flex;align-items:center;gap:12px;padding:14px;border:1px solid var(--border,#8295a5);border-radius:12px;cursor:pointer}
+.author-choice span{display:grid;gap:4px}.author-choice:has(input:checked){outline:2px solid var(--accent,#508aca)}
+.author-types{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 20px}
+.author-types a{padding:9px 13px;border:1px solid var(--border,#8295a5);border-radius:10px}
+.author-types a[aria-current=page]{font-weight:700;outline:2px solid var(--accent,#508aca)}
+.choice-input{display:flex;gap:10px;align-items:center}.choice-input input:not([type=radio]):not([type=checkbox]){min-width:0;flex:1}

@@ -6,10 +6,22 @@ def author(form):
     kind=form.get("kind","mcq")
     if kind not in TYPES:raise ValueError("Unknown question type.")
     lines=[x.strip() for x in form.get("options","").splitlines() if x.strip()]
+    if form.get("builder")=="1":
+        choices=[x.strip() for x in form.getlist("choice")]
+        lines=[x for x in choices if x]
+        if kind=="matching":
+            lines=[a.strip()+" | "+b.strip() for a,b in zip(form.getlist("left"),form.getlist("right")) if a.strip() or b.strip()]
+        if kind in ("mcq","multiple"):
+            chosen=form.getlist("correct_choice")
+            if any(not x.isdigit() or int(x)>=len(choices) or not choices[int(x)] for x in chosen):
+                raise ValueError("Choose a correct answer from the filled choices.")
+            indices=[sum(bool(v) for v in choices[:int(x)+1]) for x in chosen]
+            raw=",".join(str(i) for i in indices)
     if kind in ("mcq","true_false","multiple"):
         options=["True","False"] if kind=="true_false" else lines
         if not 2<=len(options)<=6 or len(set(options))!=len(options) or any(len(x)>1000 for x in options):raise ValueError("Enter 2–6 distinct choices.")
-        raw=form.get("key","").strip() or form.get("correct","1")
+        raw=raw if form.get("builder")=="1" and kind in ("mcq","multiple") else form.get("key","").strip() or form.get("correct","1")
+        if form.get("builder")=="1" and kind in ("mcq","multiple") and not raw: raise ValueError("Choose a correct answer.")
         keys=sorted(set(int(x.strip())-1 for x in raw.split(",")))
         if not keys or min(keys)<0 or max(keys)>=len(options) or (kind!="multiple" and len(keys)!=1):raise ValueError("Enter valid correct choice numbers.")
         if kind=="mcq":return options,keys[0]
