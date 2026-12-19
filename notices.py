@@ -3,6 +3,7 @@ import time
 from datetime import datetime
 from flask import g, redirect, render_template, request, url_for
 from practice import ZONE,today,timestamp
+from assessment import assignment_audience_sql
 
 def build_notices(con,student):
     now=int(time.time());day=today();notices=[]
@@ -21,9 +22,9 @@ def build_notices(con,student):
             continue
         if active or (n<e["max_attempts"] and (not e["closes"] or e["closes"]>now)):
             add("exam:"+str(e["id"])+":"+str(e["opens"]),e["title"],e["level"]+" · "+("Attempt in progress" if active else "Opens "+timestamp(e["opens"]) if e["opens"]>now else "Test available"),url_for("learning.exam_detail",eid=e["id"]),0)
-    for a in con.execute("""SELECT a.*,c.level FROM assignments a JOIN courses c ON c.id=a.course_id JOIN enrollments e ON e.course_id=c.id
-      WHERE e.student_id=? AND c.published=1 AND a.published=1 AND NOT EXISTS
-      (SELECT 1 FROM submissions s WHERE s.student_id=? AND s.assignment_id=a.id AND s.status IN ('pending','accepted')) ORDER BY a.due""",(student,student)):
+    for a in con.execute(f"""SELECT a.*,c.level FROM assignments a JOIN courses c ON c.id=a.course_id JOIN enrollments e ON e.course_id=c.id
+      WHERE e.student_id=? AND c.published=1 AND a.published=1 AND {assignment_audience_sql('a.id','?')} AND NOT EXISTS
+      (SELECT 1 FROM submissions s WHERE s.student_id=? AND s.assignment_id=a.id AND s.status IN ('pending','accepted')) ORDER BY a.due""",(student,student,student)):
         add("assignment:"+str(a["id"])+":"+str(a["due"]),a["title"],a["level"]+" · "+("Due "+timestamp(a["due"]) if a["due"] else "Assignment pending"),url_for("learning.assignment_detail",aid=a["id"]),1)
     from reminders import schedule_rows,learned_categories,due_after_study
     local=datetime.now(ZONE);learned=learned_categories(con,student)

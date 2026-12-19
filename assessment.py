@@ -36,6 +36,14 @@ CREATE TABLE IF NOT EXISTS assignments (
  title TEXT NOT NULL, instructions TEXT NOT NULL, image BLOB,
  due INTEGER, published INTEGER NOT NULL DEFAULT 0, required INTEGER NOT NULL DEFAULT 1
 );
+CREATE TABLE IF NOT EXISTS individual_assignments (
+ assignment_id INTEGER PRIMARY KEY REFERENCES assignments(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS assignment_recipients (
+ assignment_id INTEGER NOT NULL REFERENCES individual_assignments(assignment_id) ON DELETE CASCADE,
+ student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ PRIMARY KEY(assignment_id,student_id)
+);
 CREATE TABLE IF NOT EXISTS submissions (
  id INTEGER PRIMARY KEY, assignment_id INTEGER NOT NULL REFERENCES assignments(id),
  student_id INTEGER NOT NULL REFERENCES users(id), text TEXT NOT NULL, image BLOB,
@@ -65,6 +73,16 @@ CREATE TABLE IF NOT EXISTS course_progression (
 """
 RNG=random.SystemRandom()
 def now(): return int(time.time())
+
+def assignment_audience_sql(assignment_id,student_id):
+    # An explicit marker keeps an empty recipient list private after account deletion.
+    return f"""(NOT EXISTS(SELECT 1 FROM individual_assignments ia WHERE ia.assignment_id={assignment_id})
+        OR EXISTS(SELECT 1 FROM assignment_recipients ar
+          WHERE ar.assignment_id={assignment_id} AND ar.student_id={student_id}))"""
+
+def assignment_visible(con,aid,student):
+    return bool(con.execute(f"SELECT 1 FROM assignments a WHERE a.id=? AND {assignment_audience_sql('a.id','?')}",
+                            (aid,student)).fetchone())
 def parse_date(name,required=False):
     value=request.form.get(name,"")
     if not value:
@@ -92,8 +110,28 @@ def register_assessment(bp,db,require,course,value,image):
         a=db().execute("SELECT * FROM assignments WHERE id=?",(aid,)).fetchone()
         if not a: abort(404)
         c=course(a["course_id"],write)
-        if g.user["role"]=="student" and not a["published"]: abort(403)
+        if g.user["role"]=="student" and (not a["published"] or not assignment_visible(db(),aid,uid())): abort(403)
         return a,c
+    def course_students(cid):
+        return db().execute("""SELECT u.id,u.name,u.username FROM users u
+            JOIN enrollments e ON e.student_id=u.id WHERE e.course_id=? AND u.role='student'
+            AND NOT EXISTS(SELECT 1 FROM archived_students x WHERE x.user_id=u.id)
+            ORDER BY u.name,u.id""",(cid,)).fetchall()
+    def audience_selection(cid):
+        mode=request.form.get("audience","all")
+        if mode not in ("all","selected"): raise ValueError("Choose a valid audience.")
+        if mode=="all": return mode,set()
+        try: selected={int(s) for s in request.form.getlist("student_ids")}
+        except ValueError: raise ValueError("Choose valid students.")
+        if not selected or not selected.issubset({s["id"] for s in course_students(cid)}):
+            raise ValueError("Select at least one student enrolled in this course.")
+        return mode,selected
+    def save_audience(con,aid,mode,selected):
+        con.execute("DELETE FROM individual_assignments WHERE assignment_id=?",(aid,))
+        if mode=="selected":
+            con.execute("INSERT INTO individual_assignments(assignment_id) VALUES(?)",(aid,))
+            con.executemany("INSERT INTO assignment_recipients(assignment_id,student_id) VALUES(?,?)",
+                            [(aid,sid) for sid in selected])
     def category_id(cid,kind):
         lid=request.form.get("lid",type=int)
         if lid and not db().execute("SELECT 1 FROM lessons l JOIN category_rules r ON r.lesson_id=l.id WHERE l.id=? AND l.course_id=? AND r.kind=?",(lid,cid,kind)).fetchone(): abort(400)
@@ -116,13 +154,16 @@ def register_assessment(bp,db,require,course,value,image):
         dest=con.execute("SELECT * FROM courses WHERE id=? AND published=1",(link["next_id"],)).fetchone()
         if not dest: return False
         # Require at least one required published assessment; all published learning sets must have been studied.
-        if not con.execute("SELECT 1 FROM exams WHERE course_id=? AND required=1 AND published=1 UNION ALL SELECT 1 FROM assignments WHERE course_id=? AND required=1 AND published=1",(cid,cid)).fetchone(): return False
+        if not con.execute(f"""SELECT 1 FROM exams WHERE course_id=? AND required=1 AND published=1
+          UNION ALL SELECT 1 FROM assignments a WHERE a.course_id=? AND a.required=1 AND a.published=1
+          AND {assignment_audience_sql('a.id','?')}""",(cid,cid,student)).fetchone(): return False
         if con.execute("""SELECT 1 FROM decks d JOIN lessons l ON l.id=d.lesson_id WHERE l.course_id=? AND d.published=1
           AND NOT EXISTS(SELECT 1 FROM studied_decks s WHERE s.student_id=? AND s.deck_id=d.id)""",(cid,student)).fetchone(): return False
         if con.execute("""SELECT 1 FROM exams e WHERE e.course_id=? AND e.required=1 AND e.published=1 AND NOT EXISTS
           (SELECT 1 FROM attempts a WHERE a.student_id=? AND a.exam_id=e.id AND a.passed=1)""",(cid,student)).fetchone(): return False
-        if con.execute("""SELECT 1 FROM assignments a WHERE a.course_id=? AND a.required=1 AND a.published=1 AND NOT EXISTS
-          (SELECT 1 FROM submissions s WHERE s.student_id=? AND s.assignment_id=a.id AND s.status='accepted')""",(cid,student)).fetchone(): return False
+        if con.execute(f"""SELECT 1 FROM assignments a WHERE a.course_id=? AND a.required=1 AND a.published=1
+          AND {assignment_audience_sql('a.id','?')} AND NOT EXISTS
+          (SELECT 1 FROM submissions s WHERE s.student_id=? AND s.assignment_id=a.id AND s.status='accepted')""",(cid,student,student)).fetchone(): return False
         con.execute("INSERT OR IGNORE INTO enrollments(course_id,student_id) VALUES(?,?)",(dest["id"],student))
         return True
     def finish(t):
@@ -162,16 +203,22 @@ def register_assessment(bp,db,require,course,value,image):
         if lid:
             category=db().execute("SELECT l.*,r.kind FROM lessons l JOIN category_rules r ON r.lesson_id=l.id WHERE l.id=? AND l.course_id=?",(lid,cid)).fetchone()
             if not category or category["kind"] not in ("tests","assignments"): abort(404)
-        groups=[]
+        groups=[];students_by_course={}
         for c in courses:
             if cid and c["id"]!=cid: continue
             exams=db().execute("SELECT * FROM exams WHERE course_id=? AND (?=1 OR published=1) ORDER BY opens,id",(c["id"],int(teacher))).fetchall()
-            tasks=db().execute("SELECT * FROM assignments WHERE course_id=? AND (?=1 OR published=1) ORDER BY due,id",(c["id"],int(teacher))).fetchall()
+            if teacher:
+                tasks=db().execute("""SELECT a.*,EXISTS(SELECT 1 FROM individual_assignments i
+                    WHERE i.assignment_id=a.id) AS individual FROM assignments a WHERE a.course_id=? ORDER BY a.due,a.id""",(c["id"],)).fetchall()
+                students_by_course[c["id"]]=course_students(c["id"])
+            else:
+                tasks=db().execute(f"""SELECT a.* FROM assignments a WHERE a.course_id=? AND a.published=1
+                    AND {assignment_audience_sql('a.id','?')} ORDER BY a.due,a.id""",(c["id"],uid())).fetchall()
             if category:
                 exams=[e for e in exams if category["kind"]=="tests" and db().execute("SELECT 1 FROM exam_categories WHERE exam_id=? AND lesson_id=?",(e["id"],lid)).fetchone()]
                 tasks=[t for t in tasks if category["kind"]=="assignments" and db().execute("SELECT 1 FROM assignment_categories WHERE assignment_id=? AND lesson_id=?",(t["id"],lid)).fetchone()]
             groups.append((c,exams,tasks))
-        return page("index",groups=groups,teacher=teacher,category=category,parent_course_id=cid,parent_lesson_id=lid)
+        return page("index",groups=groups,teacher=teacher,category=category,parent_course_id=cid,parent_lesson_id=lid,students_by_course=students_by_course)
 
     def exam_fields():
         title=value("title",120);opens=parse_date("opens",True);closes=parse_date("closes")
@@ -349,24 +396,47 @@ def register_assessment(bp,db,require,course,value,image):
         try:
             title=value("title",120);instructions=value("instructions",8000,False);pic=image("prompt");due=parse_date("due")
             if not (instructions or pic): raise ValueError("Add instructions or an image.")
-        except ValueError as ex: flash(str(ex));return redirect(url_for("learning.assessments"))
-        aid=db().execute("INSERT INTO assignments(course_id,title,instructions,image,due,required,published) VALUES(?,?,?,?,?,?,?)",(cid,title,instructions,pic,due,int(request.form.get("required")=="1"),int(request.form.get("published")=="1"))).lastrowid
+            mode,selected=audience_selection(cid)
+        except ValueError as ex: flash(str(ex));return redirect(url_for("learning.assessments",cid=cid))
         lid=category_id(cid,"assignments")
+        aid=db().execute("INSERT INTO assignments(course_id,title,instructions,image,due,required,published) VALUES(?,?,?,?,?,?,?)",(cid,title,instructions,pic,due,int(request.form.get("required")=="1"),int(request.form.get("published")=="1"))).lastrowid
         if lid: db().execute("INSERT INTO assignment_categories VALUES(?,?)",(aid,lid))
+        save_audience(db(),aid,mode,selected)
         db().commit();return redirect(url_for("learning.assignment_detail",aid=aid))
 
     @bp.get("/assignments/<int:aid>")
     @require()
     def assignment_detail(aid):
         a,c=assignment(aid)
+        students=[];selected=set();individual=False
         if g.user["role"]=="teacher":
             rows=db().execute("""SELECT s.*,u.name,
                 EXISTS(SELECT 1 FROM profile_photos p WHERE p.user_id=u.id
                     AND NOT EXISTS(SELECT 1 FROM archived_students x WHERE x.user_id=u.id)) AS has_photo
                 FROM submissions s JOIN users u ON u.id=s.student_id WHERE assignment_id=? ORDER BY submitted DESC""",(aid,)).fetchall()
+            students=course_students(c["id"])
+            individual=bool(db().execute("SELECT 1 FROM individual_assignments WHERE assignment_id=?",(aid,)).fetchone())
+            selected={r[0] for r in db().execute("SELECT student_id FROM assignment_recipients WHERE assignment_id=?",(aid,)).fetchall()}
         else:
             rows=db().execute("SELECT * FROM submissions WHERE assignment_id=? AND student_id=? ORDER BY submitted DESC",(aid,uid())).fetchall()
-        return page("assignment",assignment=a,course=c,rows=rows,teacher=g.user["role"]=="teacher",assessment_parent=assessment_parent("assignment",a["id"],c["id"]))
+        return page("assignment",assignment=a,course=c,rows=rows,teacher=g.user["role"]=="teacher",students=students,
+                    selected=selected,individual=individual,assessment_parent=assessment_parent("assignment",a["id"],c["id"]))
+
+    @bp.post("/assignments/<int:aid>/audience")
+    @require("teacher")
+    def edit_assignment_audience(aid):
+        con=db();con.execute("BEGIN IMMEDIATE")
+        a,c=assignment(aid,True)
+        try:
+            mode,selected=audience_selection(c["id"])
+            submitted={r[0] for r in con.execute("SELECT DISTINCT student_id FROM submissions WHERE assignment_id=?",(aid,)).fetchall()}
+            if mode=="selected" and not submitted.issubset(selected):
+                raise ValueError("Keep students who already submitted in the audience.")
+        except ValueError as ex:
+            con.rollback();flash(str(ex));return redirect(url_for("learning.assignment_detail",aid=aid))
+        save_audience(con,aid,mode,selected)
+        con.commit();flash("Assignment audience updated.")
+        return redirect(url_for("learning.assignment_detail",aid=aid))
 
     @bp.post("/assignments/<int:aid>/publish")
     @require("teacher")
