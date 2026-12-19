@@ -1,5 +1,17 @@
 const root=document.documentElement, themes=["system","light","dark"], reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+function syncActionLabels(shown){
+ if(shown)root.dataset.actionLabels="shown";else delete root.dataset.actionLabels;
+ document.querySelectorAll("[data-show-action-labels]").forEach(input=>input.checked=shown);
+}
+try{syncActionLabels(localStorage.getItem("jl-action-labels")==="shown")}catch{}
+document.addEventListener("change",e=>{
+ if(!e.target.matches?.("[data-show-action-labels]"))return;
+ syncActionLabels(e.target.checked);
+ try{localStorage.setItem("jl-action-labels",e.target.checked?"shown":"hidden")}catch{}
+});
+window.addEventListener("storage",e=>{if(e.key==="jl-action-labels")syncActionLabels(e.newValue==="shown")});
+
 function isDark(){return root.dataset.theme==="dark"||(root.dataset.theme==="system"&&matchMedia("(prefers-color-scheme:dark)").matches)}
 function themeLabel(){const b=document.getElementById("theme");if(b){b.textContent=isDark()?"☀":"☾";b.setAttribute("aria-label",isDark()?"Switch to light mode":"Switch to dark mode")}document.querySelector('meta[name=theme-color]')?.setAttribute("content",isDark()?"#151e29":"#f4f7fa");const v=document.getElementById("appearance-value");if(v)v.textContent=root.dataset.theme;document.querySelectorAll("[data-theme-choice]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.themeChoice===root.dataset.theme)))}
 function setTheme(mode){root.dataset.theme=mode;try{localStorage.setItem("jl-theme",mode);document.cookie="jl_theme="+mode+"; Path=/; Max-Age=31536000; SameSite=Lax"+(location.protocol==="https:"?"; Secure":"")}catch{}themeLabel()}
@@ -387,6 +399,11 @@ function loadProfileBadges(){
  }).catch(()=>profileBadgeCache.delete(url));
 }
 function initPage(){
+ syncActionLabels(root.dataset.actionLabels==="shown");
+ document.querySelectorAll(".dock a").forEach(a=>{
+  const label=a.querySelector(".action-label")?.textContent.trim();
+  if(label){a.title=label;a.setAttribute("aria-label",label)}
+ });
  loadProfileBadges();initForms();initFlashcard();initAutoSubmit();initExamClock();initDetails();initPeople();
  liveCredentials();themeSelects();initPhoneAlerts();initPhoto();initCopyCode();themeLabel();prefetchCards();
 }

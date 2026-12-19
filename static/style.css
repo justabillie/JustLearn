@@ -129,3 +129,21 @@ html.jl-navigating::before{content:"";position:fixed;z-index:999;top:0;left:0;he
 .author-types a{padding:9px 13px;border:1px solid var(--border,#8295a5);border-radius:10px}
 .author-types a[aria-current=page]{font-weight:700;outline:2px solid var(--accent,#508aca)}
 .choice-input{display:flex;gap:10px;align-items:center}.choice-input input:not([type=radio]):not([type=checkbox]){min-width:0;flex:1}
+
+/* Action names remain available to assistive technology. */
+.icon-action .action-label,.dock .action-label{
+ position:absolute;width:1px;height:1px;padding:0;margin:-1px;
+ overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0
+}
+.icon-action{
+ display:inline-flex;align-items:center;justify-content:center;gap:8px;
+ min-width:44px;min-height:44px;padding:8px
+}
+.icon-action .glyph{width:23px;height:23px;flex:none;color:currentColor}
+.dock a{position:relative;min-height:44px}
+html[data-action-labels="shown"] .icon-action .action-label,
+html[data-action-labels="shown"] .dock .action-label{
+ position:static;width:auto;height:auto;padding:0;margin:0;overflow:visible;
+ clip-path:none;white-space:normal;border:0
+}
+html[data-action-labels="shown"] .icon-action{padding:8px 12px}

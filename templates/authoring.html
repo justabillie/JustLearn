@@ -26,23 +26,23 @@
 <form class="panel stack" method="post" action="{{ url_for('learning.create_course') }}">{{ csrf() }}
 <label>Course title<input name="title" maxlength="120" required></label>
 <fieldset><legend>Level</legend>{% for l in ['N5','N4','N3','N2'] %}<label class="check"><input type="radio" name="level" value="{{ l }}" {% if loop.first %}checked{% endif %}>{{ l }}</label>{% endfor %}</fieldset>
-<button class="primary">Create course</button></form>
+<button class="primary icon-action" title="Create course" aria-label="Create course" data-tooltip="Create course">{{ icon_action('add','Create course') }}</button></form>
 {% elif view=='course_settings' %}
 {{ page_title('Course settings') }}
 <form class="panel stack" method="post" action="{{ url_for('learning.edit_course',cid=course.id) }}">{{ csrf() }}
 <label>Title<input name="title" value="{{ course.title }}" maxlength="120" required></label>
 <label class="check"><input type="checkbox" name="published" value="1" {% if course.published %}checked{% endif %}>Published</label>
-<button class="primary">Save course</button></form>
-<a class="danger-link" href="{{ url_for('learning.delete_course',cid=course.id) }}">Delete course</a>
+<button class="primary icon-action" title="Save course" aria-label="Save course" data-tooltip="Save course">{{ icon_action('save','Save course') }}</button></form>
+<a class="danger-link icon-action" href="{{ url_for('learning.delete_course',cid=course.id) }}" title="Delete course" aria-label="Delete course" data-tooltip="Delete course">{{ icon_action('trash','Delete course') }}</a>
 {% elif view=='progression' %}
 {{ page_title('Course progression') }}<p>{{ course.title }}</p>
 <form class="panel stack" method="post" action="{{ url_for('learning.progression',cid=course.id) }}">{{ csrf() }}<input type="hidden" name="return_course" value="1">
 <fieldset><legend>Next course</legend><label class="check"><input type="radio" name="next_id" value="0" {% if not next_id %}checked{% endif %}>No automatic unlock</label>
 {% for c in targets %}<label class="check"><input type="radio" name="next_id" value="{{ c.id }}" {% if next_id==c.id %}checked{% endif %}>{{ c.level }} · {{ c.title }}</label>{% endfor %}</fieldset>
-<small>Unlock after published lessons are studied and required assessments are passed or accepted.</small><button class="primary">Save progression</button></form>
+<small>Unlock after published lessons are studied and required assessments are passed or accepted.</small><button class="primary icon-action" title="Save progression" aria-label="Save progression" data-tooltip="Save progression">{{ icon_action('save','Save progression') }}</button></form>
 {% elif view=='enrollment' %}
 {{ page_title('Course enrollment') }}<p>{{ course.title }}</p>
-<div class="grouped">{% for s in students %}<form class="enroll-row" method="post" action="{{ url_for('learning.enroll',cid=course.id) }}">{{ csrf() }}<input type="hidden" name="student_id" value="{{ s.id }}"><input type="hidden" name="return_enrollment" value="1">{% if s.has_photo and s.username %}<img class="directory-avatar uploaded-avatar" src="{{ url_for('profile_photo',uid=s.id) }}" alt="">{% else %}<span class="directory-avatar teacher-avatar">{{ s.name[:1]|upper }}</span>{% endif %}<span>{{ s.name }}<small>{{ 'Enrolled' if s.enrolled else 'Not enrolled' }}</small></span><button name="action" value="{{ 'remove' if s.enrolled else 'add' }}">{{ 'Remove' if s.enrolled else 'Enroll' }}</button></form>{% else %}<p>No students yet.</p>{% endfor %}</div>
+<div class="grouped">{% for s in students %}<form class="enroll-row" method="post" action="{{ url_for('learning.enroll',cid=course.id) }}">{{ csrf() }}<input type="hidden" name="student_id" value="{{ s.id }}"><input type="hidden" name="return_enrollment" value="1">{% if s.has_photo and s.username %}<img class="directory-avatar uploaded-avatar" src="{{ url_for('profile_photo',uid=s.id) }}" alt="">{% else %}<span class="directory-avatar teacher-avatar">{{ s.name[:1]|upper }}</span>{% endif %}<span>{{ s.name }}<small>{{ 'Enrolled' if s.enrolled else 'Not enrolled' }}</small></span><button name="action" value="{{ 'remove' if s.enrolled else 'add' }}" class="icon-action" title="{{ 'Remove' if s.enrolled else 'Enroll' }}" aria-label="{{ 'Remove' if s.enrolled else 'Enroll' }}">{{ icon_action('people','Remove' if s.enrolled else 'Enroll') }}</button></form>{% else %}<p>No students yet.</p>{% endfor %}</div>
 {% elif view=='new_category' %}
 {{ page_title('Create category') }}<p>{{ course.title }}</p>
 <form class="panel stack" method="post" action="{{ url_for('learning.add_lesson',cid=course.id) }}">{{ csrf() }}<input type="hidden" name="category_only" value="1">
@@ -53,35 +53,35 @@
 {{ type_choice('assignments','Assignments','Contains individual assignments.') }}
 </fieldset>
 <label class="check"><input type="checkbox" name="revision" value="1" checked>Include flashcard lessons in daily revision</label>
-<button class="primary">Create category</button></form>
+<button class="primary icon-action" title="Create category" aria-label="Create category" data-tooltip="Create category">{{ icon_action('add','Create category') }}</button></form>
 {% elif view=='category_settings' %}
 {{ page_title('Category settings') }}
 <form class="panel stack" method="post" action="{{ url_for('learning.edit_lesson',lid=lesson.id) }}">{{ csrf() }}
 <label>Category name<input name="title" value="{{ lesson.title }}" maxlength="120" required></label>
 <p>Content type · {{ kind|capitalize }}</p>
 {% if kind=='flashcards' %}<input type="hidden" name="revision_present" value="1"><label class="check"><input type="checkbox" name="revision" value="1" {% if revision %}checked{% endif %}>Include in daily revision</label>{% endif %}
-<button class="primary">Save category</button></form>
-<form method="post" action="{{ url_for('learning.delete_lesson',lid=lesson.id) }}" data-confirm="Delete this category and all its items?">{{ csrf() }}<button class="danger-button">Delete category</button></form>
+<button class="primary icon-action" title="Save category" aria-label="Save category" data-tooltip="Save category">{{ icon_action('save','Save category') }}</button></form>
+<form method="post" action="{{ url_for('learning.delete_lesson',lid=lesson.id) }}" data-confirm="Delete this category and all its items?">{{ csrf() }}<button class="danger-button icon-action" title="Delete category" aria-label="Delete category" data-tooltip="Delete category">{{ icon_action('trash','Delete category') }}</button></form>
 {% elif view=='new_flashcard_lesson' %}
 {{ page_title('Create lesson') }}<p>{{ lesson.title }}</p>
 <form class="panel stack" method="post" action="{{ url_for('learning.add_deck',lid=lesson.id) }}">{{ csrf() }}
 <label>Lesson title<input name="title" maxlength="120" required></label>
 <input type="hidden" name="category" value="{{ lesson.title[:60] }}">
-<button class="primary">Create lesson</button></form>
+<button class="primary icon-action" title="Create lesson" aria-label="Create lesson" data-tooltip="Create lesson">{{ icon_action('add','Create lesson') }}</button></form>
 {% elif view=='deck_settings' %}
 {{ page_title('Lesson settings') }}
 <form class="panel stack" method="post" action="{{ url_for('learning.edit_deck',did=deck.id) }}">{{ csrf() }}
 <label>Title<input name="title" value="{{ deck.title }}" maxlength="120" required></label>
 <input type="hidden" name="category" value="{{ deck.category }}">
 <label class="check"><input type="checkbox" name="published" value="1" {% if deck.published %}checked{% endif %}>Published</label>
-<button class="primary">Save settings</button></form>
+<button class="primary icon-action" title="Save settings" aria-label="Save settings" data-tooltip="Save settings">{{ icon_action('settings','Save settings') }}</button></form>
 {% elif view in ['new_test','test_settings'] %}
 {{ page_title('Create test' if view=='new_test' else 'Test settings') }}
 <form class="panel stack" method="post" action="{{ url_for('learning.create_exam',cid=course.id) if view=='new_test' else url_for('learning.edit_exam',eid=exam.id) }}">{{ csrf() }}
 {% if view=='new_test' %}<input type="hidden" name="builder" value="1">{% if lid %}<input type="hidden" name="lid" value="{{ lid }}">{% endif %}{% endif %}
 {{ test_fields(exam if view=='test_settings' else none) }}
 {% if view=='test_settings' %}<label class="check"><input type="checkbox" name="published" value="1" {% if exam.published %}checked{% endif %}>Published</label>{% endif %}
-<button class="primary">{{ 'Continue to questions' if view=='new_test' else 'Save settings' }}</button></form>
+<button class="icon-action primary" title="{{ 'Continue to questions' if view=='new_test' else 'Save settings' }}" aria-label="{{ 'Continue to questions' if view=='new_test' else 'Save settings' }}">{{ icon_action('arrow-right','Continue to questions' if view=='new_test' else 'Save settings') }}</button></form>
 {% elif view=='new_question' %}
 {{ page_title('Add question') }}<p>{{ exam.title }}</p>
 {% if locked %}<p>Questions are locked after the first attempt.</p>{% else %}
@@ -101,7 +101,7 @@
 {% elif kind in ['fill','short'] %}
 <label>Accepted answers, one per line<textarea name="key" required rows="4"></textarea></label>
 {% else %}<label>Grading guide (optional)<textarea name="key" maxlength="4000" rows="4"></textarea></label><small>Essays require teacher grading.</small>{% endif %}
-<button class="primary">Add question</button></form>{% endif %}
+<button class="primary icon-action" title="Add question" aria-label="Add question" data-tooltip="Add question">{{ icon_action('add','Add question') }}</button></form>{% endif %}
 {% elif view=='new_block' %}
 {{ page_title('Add to lecture') }}<p>{{ lecture.title }}</p>
 {% set kinds=[('note','Notes'),('mcq','Single choice'),('true_false','True / false'),('multiple','Multiple select'),('fill','Fill in the blank'),('short','Short answer')] %}
@@ -111,7 +111,7 @@
 {% if kind in ['mcq','multiple'] %}<label>Choices, one per line<textarea name="options" required></textarea></label>{% endif %}
 {% if kind in ['mcq','multiple','true_false'] %}<label>Correct choice {{ 'numbers, comma separated' if kind=='multiple' else 'number' }}<input name="answer" required placeholder="{{ '1 or 1,3' if kind=='multiple' else '1 or 2' }}"></label>
 {% elif kind in ['fill','short'] %}<label>Accepted answers, one per line<textarea name="answer" required></textarea></label>{% endif %}
-<button class="primary">Add to lecture</button></form>
+<button class="primary icon-action" title="Add to lecture" aria-label="Add to lecture" data-tooltip="Add to lecture">{{ icon_action('add','Add to lecture') }}</button></form>
 {% elif view in ['new_assignment','assignment_settings'] %}
 {{ page_title('Create assignment' if view=='new_assignment' else 'Assignment settings') }}
 <form class="panel stack" method="post" enctype="multipart/form-data" action="{{ url_for('learning.create_assignment',cid=course.id) if view=='new_assignment' else url_for('learning.assignment_settings',aid=assignment.id) }}">{{ csrf() }}
@@ -123,5 +123,5 @@
 {% for s in students %}<label class="check"><input type="checkbox" name="student_ids" value="{{ s.id }}">{{ s.name }}</label>{% else %}<small>No students enrolled yet.</small>{% endfor %}</fieldset>
 {% endif %}
 <label class="check"><input type="checkbox" name="published" value="1" {% if view=='assignment_settings' and assignment.published %}checked{% endif %}>Publish now</label>
-<button class="primary">{{ 'Create assignment' if view=='new_assignment' else 'Save assignment' }}</button></form>
+<button class="icon-action primary" title="{{ 'Create assignment' if view=='new_assignment' else 'Save assignment' }}" aria-label="{{ 'Create assignment' if view=='new_assignment' else 'Save assignment' }}">{{ icon_action('save','Create assignment' if view=='new_assignment' else 'Save assignment') }}</button></form>
 {% endif %}
