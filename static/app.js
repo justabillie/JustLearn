@@ -67,9 +67,12 @@ function initForms(scope=document){
   if(form.id==="rate-form"||form.dataset.practice==="1"){event.preventDefault();await practiceSubmit(form,submitter);return}
   const msg=form.dataset.confirm||submitter?.dataset.submitConfirm;
   const isAuth=document.body.classList.contains("page-login")||document.body.classList.contains("page-activate");
-  if(!msg&&!isAuth){if(form.method.toLowerCase()==="post")invalidatePages(true);form.dataset.pending="1";submitter?.setAttribute("aria-busy","true");deferLoader();return}
+  if(!msg&&!isAuth){
+   if(new URL(form.action).pathname==="/logout")await window.jlClearOffline?.();
+   if(form.method.toLowerCase()==="post")invalidatePages(true);form.dataset.pending="1";submitter?.setAttribute("aria-busy","true");deferLoader();return}
   event.preventDefault();form.dataset.pending="1";
   if(msg&&!await ask(msg)){delete form.dataset.pending;return}
+  if(new URL(form.action).pathname==="/logout")await window.jlClearOffline?.();
   submitter?.setAttribute("aria-busy","true");
   invalidatePages(true);deferLoader();
   // Leave the original submit event before requesting a native submission.
@@ -187,7 +190,7 @@ function initFlashcard(){
 function initAutoSubmit(scope=document){scope.querySelectorAll("[data-auto-submit]").forEach(e=>e.addEventListener("change",()=>e.form.requestSubmit()))}
 let examTimer=0;
 function initExamClock(){clearInterval(examTimer);examTimer=0;const clock=document.getElementById("exam-clock");if(clock){const end=Number(clock.dataset.deadline),start=Number(clock.dataset.serverNow),base=performance.now();let expired=false;function tick(){const left=Math.max(0,Math.ceil(end-start-(performance.now()-base)/1000));clock.textContent="Time left: "+Math.floor(left/60)+":"+String(left%60).padStart(2,"0");if(left===0&&!expired){expired=true;document.getElementById("exam-form").requestSubmit()}}tick();if(!expired)examTimer=setInterval(()=>{if(!clock.isConnected||expired){clearInterval(examTimer);examTimer=0;return}tick()},250)}}
-if("serviceWorker" in navigator&&window.isSecureContext)navigator.serviceWorker.register("/service-worker.js").catch(()=>{});
+if("serviceWorker" in navigator&&window.isSecureContext)navigator.serviceWorker.register("/service-worker.js",{updateViaCache:"none"}).catch(()=>{});
 
 
 function initDetails(){for(const b of document.querySelectorAll("[data-open-details]"))b.addEventListener("click",()=>{const d=document.getElementById(b.dataset.openDetails);if(d){d.open=true;d.querySelector("input:not([type=hidden])")?.focus()}})}
@@ -275,7 +278,7 @@ d.addEventListener("close",()=>{points.clear();img=null;stage.hidden=tools.hidde
    Never prefetch practice starts, exam attempts, account security or code pages. */
 const navSession=String(Date.now())+Math.random();
 let navController=null,navGeneration=0,scrollTimer=0,renderedUrl=location.href;
-const pageCache=new Map(), PAGE_TTL=30000, PAGE_LIMIT=12;
+const pageCache=new Map(), PAGE_TTL=180000, PAGE_LIMIT=24;
 let warmTimer=0,warmEpoch=0;
 function pageKey(href){const u=new URL(href,location.href);u.hash="";return u.href}
 function cacheable(href){
@@ -341,13 +344,13 @@ function scheduleWarm(){
  const epoch=warmEpoch;
  warmTimer=setTimeout(async()=>{
   const urls=[...document.querySelectorAll("nav.dock a,.learn-tabs a,.assessment-tabs a")].map(a=>a.href).filter(cacheable);
-  const nearby=[...document.querySelectorAll("main a[href]")].map(a=>a.href).filter(u=>cacheable(u)&&/\/learn\/(courses|lessons)\/\d+$/.test(new URL(u).pathname)).slice(0,3);
+  const nearby=[...document.querySelectorAll("main a[href]")].map(a=>a.href).filter(u=>cacheable(u)&&/\/learn\/(courses|lessons)\/\d+$/.test(new URL(u).pathname)).slice(0,1);
   const unique=[...new Set([...urls,...nearby])].filter(u=>pageKey(u)!==pageKey(renderedUrl));
   for(let i=0;i<unique.length;i+=2){
    if(epoch!==warmEpoch||document.hidden||navController||practiceBusy)return;
    await Promise.all(unique.slice(i,i+2).map(warmPage));
   }
- },80);
+ },350);
 }
 document.addEventListener("pointerover",e=>{const a=e.target.closest?.("a[href]");if(a&&e.pointerType!=="touch")warmPage(a.href)},{passive:true});
 document.addEventListener("pointerdown",e=>{const a=e.target.closest?.("a[href]");if(a)warmPage(a.href)},{passive:true});
@@ -390,7 +393,13 @@ async function softNavigate(href,{pop=false,scroll=0}={}){
  try{
   const entry=cacheable(url.href)?getPageEntry(url.href):null;
   let result,cached=false;
-  if(entry?.page){result={page:entry.page,url:url.href};cached=true}
+  if(entry?.page){
+   result={page:entry.page,url:url.href};cached=true;
+   if(Date.now()-entry.at>15000){
+    const epoch=warmEpoch;
+    requestPage(url.href).then(fresh=>{if(epoch===warmEpoch&&pageCache.get(pageKey(url.href))===entry&&pageKey(fresh.url)===pageKey(url.href))storePage(url.href,fresh.page)}).catch(()=>{});
+   }
+  }
   else if(entry?.promise){result=await entry.promise}
   if(generation!==navGeneration)return;
   if(!result)result=await requestPage(url.href,controller.signal);
@@ -415,6 +424,7 @@ async function softNavigate(href,{pop=false,scroll=0}={}){
   else window.scrollTo(0,pop?scroll:0);
  }catch(error){
   if(generation!==navGeneration||error.name==="AbortError")return;
+  if(error instanceof TypeError&&document.body.dataset.navScope){location.assign("/offline");return}
   if(pop||location.href!==renderedUrl){fallback(url.href);return}
   const main=document.querySelector("main");if(main){let notice=main.querySelector("[data-nav-error]");if(!notice){notice=document.createElement("p");notice.className="message";notice.dataset.navError="1";notice.setAttribute("role","alert");main.prepend(notice)}notice.textContent="Could not open the page. Check your connection and try again."}
  }finally{

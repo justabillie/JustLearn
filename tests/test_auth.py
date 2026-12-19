@@ -55,10 +55,10 @@ class AuthTests(unittest.TestCase):
         code=self.invite()
         new=self.code(self.post(self.owner,"/people/2/regenerate"))
         self.assertNotEqual(code,new)
-        self.assertIn(b"Invalid, expired",self.activate(self.student,code).data)
+        self.assertIn(b"Invalid activation code",self.activate(self.student,code).data)
         with sqlite3.connect(self.path) as con:
             con.execute("UPDATE invitations SET expires_at=? WHERE user_id=2",(now()-1,))
-        self.assertIn(b"Invalid, expired",self.activate(self.student,new).data)
+        self.assertIn(b"Activation code expired",self.activate(self.student,new).data)
         fresh=self.code(self.post(self.owner,"/people/2/regenerate"))
         self.assertEqual(self.activate(self.student,fresh).status_code,302)
         self.assertEqual(self.post(self.owner,"/people/2/regenerate").status_code,409)

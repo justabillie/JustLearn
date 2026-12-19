@@ -9,7 +9,7 @@
 {% endfor %}
 {% endmacro %}
 {% if view=='index' %}
-<div class="section-heading"><h1>{{ 'Courses' if teacher else 'Learn' }}</h1></div>{% if not teacher %}<nav class="learn-tabs" aria-label="Learning mode"><a aria-current="page" href="{{ url_for('learning.index') }}">Lessons</a><a href="{{ url_for('learning.index',tab='review') }}">Review</a></nav>{% endif %}
+<div class="section-heading"><h1>{{ 'Courses' if teacher else 'Learn' }}</h1></div>{% if not teacher %}<a class="button-link" href="/offline" data-native-navigation data-offline-ready>Offline study</a>{% endif %}{% if not teacher %}<nav class="learn-tabs" aria-label="Learning mode"><a aria-current="page" href="{{ url_for('learning.index') }}">Lessons</a><a href="{{ url_for('learning.index',tab='review') }}">Review</a></nav>{% endif %}
 {% if teacher %}<details class="panel"><summary>Create course</summary><form class="stack" method="post" action="{{ url_for('learning.create_course') }}">{{ csrf() }}
 <label>Course title<input name="title" placeholder="Japanese N5" maxlength="120" required></label>
 <label>Level<select name="level">{% for level in ['N5','N4','N3','N2'] %}<option>{{ level }}</option>{% endfor %}</select></label>

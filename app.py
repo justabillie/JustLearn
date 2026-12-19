@@ -4,7 +4,7 @@ import secrets
 import sqlite3
 import time
 from datetime import timedelta
-from functools import wraps
+from functools import wraps, lru_cache
 from pathlib import Path
 import hashlib
 import hmac
@@ -174,13 +174,15 @@ def create_app(config=None):
                 session.clear()
         if request.method == "POST":
             expected = session.get("csrf","")
-            supplied = request.form.get("csrf","")
+            supplied = request.form.get("csrf","") or request.headers.get("X-CSRF-Token","")
             if not expected or not hmac.compare_digest(expected.encode(),supplied.encode()):
                 abort(400)
         if "csrf" not in session:
             session["csrf"] = secrets.token_urlsafe(32)
     @app.after_request
     def headers(response):
+        if request.method=="POST":
+            cached_unread_count.cache_clear()
         if request.endpoint != "static":
             response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -369,6 +371,11 @@ def create_app(config=None):
         response.headers["Cache-Control"]="private, no-store"
         return response
 
+    @lru_cache(maxsize=2048)
+    def cached_unread_count(user_id, time_bucket):
+        # Header counts may be briefly cached. Notification pages always read live data.
+        return sum(n["unread"] for n in build_notices(db(),user_id))
+
     @app.context_processor
     def navigation_context():
         user=getattr(g,"user",None)
@@ -380,9 +387,13 @@ def create_app(config=None):
         if card_request:
             return {"unread_count":0,"initial_theme":theme,"my_photo":my_photo}
         if user and user["role"]=="student":
-            notices=g.home_notices if hasattr(g,"home_notices") else build_notices(db(),user["id"])
-            return {"unread_count":sum(n["unread"] for n in notices),"initial_theme":theme,"my_photo":my_photo}
+            count=sum(n["unread"] for n in g.home_notices) if hasattr(g,"home_notices") else cached_unread_count(user["id"],now()//15)
+            return {"unread_count":count,"initial_theme":theme,"my_photo":my_photo}
         return {"unread_count":pending_password_requests() if user and user["role"]=="teacher" else 0,"initial_theme":theme,"my_photo":my_photo}
+
+    @app.get("/offline")
+    def offline():
+        return app.send_static_file("offline.html")
 
     @app.get("/service-worker.js")
     def service_worker():
@@ -430,12 +441,22 @@ def create_app(config=None):
                 activated_user=None
                 try:
                     con.execute("BEGIN IMMEDIATE")
-                    invite=con.execute("""SELECT i.user_id FROM invitations i JOIN users u ON u.id=i.user_id
-                        WHERE digest=? AND used_at IS NULL AND expires_at>? AND u.username IS NULL AND NOT EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id)""",
-                        (digest,now())).fetchone()
+                    invite=con.execute("""SELECT i.user_id,i.used_at,i.expires_at,u.username,
+                        EXISTS(SELECT 1 FROM archived_students WHERE user_id=u.id) AS archived
+                        FROM invitations i JOIN users u ON u.id=i.user_id WHERE digest=?""",
+                        (digest,)).fetchone()
                     if not invite:
                         con.rollback()
-                        flash("Invalid, expired or already used activation code.")
+                        flash("Invalid activation code.")
+                    elif invite["used_at"] is not None or invite["username"] is not None:
+                        con.rollback()
+                        flash("Activation code already used.")
+                    elif invite["expires_at"]<=now():
+                        con.rollback()
+                        flash("Activation code expired. Ask your teacher for a new code.")
+                    elif invite["archived"]:
+                        con.rollback()
+                        flash("Activation code is unavailable.")
                     else:
                         uid=invite["user_id"]
                         con.execute("UPDATE users SET username=?,password_hash=? WHERE id=?",

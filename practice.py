@@ -4,7 +4,7 @@ from curriculum import unlocked_sql, next_deck
 import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
-from flask import abort, flash, g, redirect, render_template, request, url_for
+from flask import abort, flash, g, redirect, render_template, request, url_for, jsonify, session
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS level_preferences (
@@ -111,6 +111,59 @@ def register_practice(bp,db,require,deck):
         sid=con.execute("INSERT INTO practice_sessions(student_id,level,deck_id,kind,filter,day,started_at) VALUES(?,?,?,?,?,?,?)",(uid(),level,did,kind,filter,day,now())).lastrowid
         con.executemany("INSERT INTO practice_items(session_id,card_id,deck_id,position) VALUES(?,?,?,?)",[(sid,r["id"],r["deck_id"],i) for i,r in enumerate(rows)])
         return sid
+
+    @bp.get("/offline-pack")
+    @require("student")
+    def offline_pack():
+        rows=db().execute(f"""SELECT ca.id,ca.front,ca.back,ca.front_image IS NOT NULL AS has_front,
+          ca.back_image IS NOT NULL AS has_back,d.id AS deck_id,d.title AS deck_title,
+          l.title AS lesson_title,c.title AS course_title,cp.known
+          FROM cards ca JOIN decks d ON d.id=ca.deck_id JOIN lessons l ON l.id=d.lesson_id
+          JOIN courses c ON c.id=l.course_id JOIN enrollments e ON e.course_id=c.id
+          LEFT JOIN card_progress cp ON cp.card_id=ca.id AND cp.student_id=e.student_id
+          WHERE e.student_id=? AND c.published=1 AND d.published=1
+          AND {unlocked_sql("d.id","e.student_id")} ORDER BY c.id,l.id,d.id,ca.id""",(uid(),)).fetchall()
+        cards=[]
+        for r in rows:
+            item=dict(r)
+            for side in ("front","back"):
+                item[side+"_url"]=url_for("learning.card_image",card_id=r["id"],side=side) if item.pop("has_"+side) else None
+            cards.append(item)
+        return jsonify(scope=str(uid())+":"+str(session["version"]),csrf=session["csrf"],cards=cards)
+
+    @bp.post("/offline-sync")
+    @require("student")
+    def offline_sync():
+        data=request.get_json(silent=True)
+        if not isinstance(data,dict) or data.get("scope")!=str(uid())+":"+str(session["version"]):
+            abort(403)
+        events=data.get("events")
+        if not isinstance(events,list) or len(events)>100: abort(400)
+        con=db();con.execute("BEGIN IMMEDIATE")
+        accepted=[];rejected=[]
+        for event in events:
+            if not isinstance(event,dict): abort(400)
+            key=event.get("key");cid=event.get("card_id");known=event.get("known");ts=event.get("time")
+            if not isinstance(key,str) or len(key)>100 or type(cid) is not int or type(known) is not int or known not in (0,1) or type(ts) is not int:
+                abort(400)
+            row=con.execute(f"""SELECT d.id AS deck_id,c.level FROM cards ca JOIN decks d ON d.id=ca.deck_id
+              JOIN lessons l ON l.id=d.lesson_id JOIN courses c ON c.id=l.course_id
+              JOIN enrollments e ON e.course_id=c.id WHERE ca.id=? AND e.student_id=?
+              AND c.published=1 AND d.published=1 AND {unlocked_sql("d.id","e.student_id")}""",(cid,uid())).fetchone()
+            if not row:
+                rejected.append(key);continue
+            ts=max(1,min(ts,now()))
+            con.execute("""INSERT INTO card_progress VALUES(?,?,?,?) ON CONFLICT(student_id,card_id)
+              DO UPDATE SET known=excluded.known,reviewed_at=excluded.reviewed_at
+              WHERE excluded.reviewed_at>card_progress.reviewed_at""",(uid(),cid,known,ts))
+            con.execute("INSERT OR IGNORE INTO study_days VALUES(?,?)",(uid(),datetime.fromtimestamp(ts,ZONE).date().isoformat()))
+            award(row["level"],"first_card",cid,2)
+            if not con.execute("""SELECT 1 FROM cards ca WHERE ca.deck_id=? AND NOT EXISTS
+              (SELECT 1 FROM card_progress cp WHERE cp.student_id=? AND cp.card_id=ca.id)""",(row["deck_id"],uid())).fetchone():
+                con.execute("INSERT OR IGNORE INTO studied_decks VALUES(?,?,?)",(uid(),row["deck_id"],now()))
+            accepted.append(key)
+        con.commit()
+        return jsonify(accepted=accepted,rejected=rejected)
 
     @bp.get("/review")
     @require("student")

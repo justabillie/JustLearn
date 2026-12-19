@@ -1,11 +1,19 @@
-/* Network-first only: never cache authenticated pages, images, or answers. */
-self.addEventListener("install",e=>self.skipWaiting());
-self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));
+/* Cache public assets only. Private study data is managed separately in IndexedDB. */
+const PUBLIC="jl-public-19";
+const SHELL=["/static/offline.html","/static/offline-store.js","/static/offline.js","/static/offline-sync.js","/static/theme.js","/static/style.css"];
+self.addEventListener("install",e=>e.waitUntil((async()=>{const c=await caches.open(PUBLIC);await c.addAll(SHELL);await self.skipWaiting()})()));
+self.addEventListener("activate",e=>e.waitUntil((async()=>{for(const k of await caches.keys())if(k.startsWith("jl-public-")&&k!==PUBLIC)await caches.delete(k);await self.clients.claim()})()));
 self.addEventListener("fetch",e=>{
- if(e.request.mode!=="navigate"||e.request.method!=="GET")return;
- e.respondWith(fetch(e.request).catch(()=>new Response("<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>JustLearn offline</title><h1>JustLearn</h1><p>Reconnect to the internet to continue. Your saved learning records are on the server.</p>",{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"}})));
+ const r=e.request,u=new URL(r.url);
+ if(r.method!=="GET"||u.origin!==self.location.origin)return;
+ if(r.mode==="navigate"){
+  e.respondWith(fetch(r).catch(async()=>{const c=await caches.open(PUBLIC);return await c.match("/static/offline.html")||Response.error()}));return;
+ }
+ if(u.pathname.startsWith("/static/")){
+  e.respondWith((async()=>{const c=await caches.open(PUBLIC),hit=await c.match(r);if(hit)return hit;
+   const response=await fetch(r);if(response.ok&&response.type==="basic")await c.put(r,response.clone());return response})());
+ }
 });
-
 self.addEventListener("push",e=>{
  let d={};try{d=e.data?.json()||{}}catch{}
  const path=typeof d.url==="string"&&d.url.startsWith("/")&&!d.url.startsWith("//")?d.url:"/learn/?tab=review";
