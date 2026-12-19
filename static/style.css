@@ -118,3 +118,7 @@ html.jl-navigating::before{content:"";position:fixed;z-index:999;top:0;left:0;he
 .assessment-person>div>strong{display:block}
 .audience-picker .audience-students{display:grid;gap:7px;max-height:240px;overflow:auto}
 .audience-picker:has(input[name=audience][value=all]:checked) .audience-students{display:none}
+
+.notification-toolbar{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin:1.25rem 0 1.5rem}
+.notification-toolbar form{margin:0}
+.notification-toolbar button:disabled{opacity:.55;cursor:default}

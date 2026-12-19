@@ -12,7 +12,7 @@ from learning import SCHEMA as LEARNING_SCHEMA, register_learning
 from practice import SCHEMA as PRACTICE_SCHEMA
 from assessment import SCHEMA as ASSESSMENT_SCHEMA
 from rewards import SCHEMA as REWARD_SCHEMA, seed as seed_rewards, badges_for
-from notices import build_notices
+from notices import build_notices, build_teacher_notices
 from points import SCHEMA as POINT_SCHEMA, initialize as init_points, state as point_state
 from reminders import SCHEMA as REMINDER_SCHEMA
 from lectures import SCHEMA as LECTURE_SCHEMA
@@ -183,6 +183,7 @@ def create_app(config=None):
     def headers(response):
         if request.method=="POST":
             cached_unread_count.cache_clear()
+            cached_teacher_unread_count.cache_clear()
         if request.endpoint != "static":
             response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -243,9 +244,12 @@ def create_app(config=None):
                                ORDER BY u.id DESC""",(g.user["owner"],g.user["id"])).fetchall()
         numbers=current_student_numbers(db())
         users=[]
+        current_time=now()
         for row in rows:
             person=dict(row)
             person["student_number"]=numbers.get(person["id"])
+            person["account_status"]=("archived" if person["archived"] else "active" if person["username"] else
+                "expired" if person["expires_at"] is not None and person["expires_at"]<=current_time else "pending")
             users.append(person)
         return render_template("app.html", page="teacher", users=users, code=code,
                                target_name=target_name, now=now(), person_token=secrets.token_urlsafe(24))
@@ -376,6 +380,10 @@ def create_app(config=None):
         # Header counts may be briefly cached. Notification pages always read live data.
         return sum(n["unread"] for n in build_notices(db(),user_id))
 
+    @lru_cache(maxsize=2048)
+    def cached_teacher_unread_count(user_id,owner,time_bucket):
+        return sum(n["unread"] for n in build_teacher_notices(db(),user_id,owner))
+
     @app.context_processor
     def navigation_context():
         user=getattr(g,"user",None)
@@ -389,7 +397,7 @@ def create_app(config=None):
         if user and user["role"]=="student":
             count=sum(n["unread"] for n in g.home_notices) if hasattr(g,"home_notices") else cached_unread_count(user["id"],now()//15)
             return {"unread_count":count,"initial_theme":theme,"my_photo":my_photo}
-        return {"unread_count":pending_password_requests() if user and user["role"]=="teacher" else 0,"initial_theme":theme,"my_photo":my_photo}
+        return {"unread_count":cached_teacher_unread_count(user["id"],bool(user["owner"]),now()//15) if user and user["role"]=="teacher" else 0,"initial_theme":theme,"my_photo":my_photo}
 
     @app.get("/offline")
     def offline():

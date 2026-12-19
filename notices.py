@@ -48,16 +48,49 @@ def build_notices(con,student):
     for n in notices:n["unread"]=n["key"] not in read
     return sorted(notices,key=lambda n:n["priority"])
 
+def build_teacher_notices(con,teacher,owner=False):
+    notices=[]
+    def add(key,title,detail,route,priority):
+        notices.append(dict(key=key,title=title,detail=detail,url=route,priority=priority))
+    if owner:
+        for p in con.execute("""SELECT u.id,u.name,p.requested_at FROM password_requests p
+          JOIN users u ON u.id=p.user_id WHERE p.status='pending' AND u.owner=0
+          AND NOT EXISTS(SELECT 1 FROM archived_students a WHERE a.user_id=u.id)
+          ORDER BY p.requested_at DESC"""):
+            add("password-request:"+str(p["id"])+":"+str(p["requested_at"]),
+                "Password reset requested",p["name"]+" · "+timestamp(p["requested_at"]),
+                url_for("person_profile",uid=p["id"]),0)
+    for s in con.execute("""SELECT s.id,s.assignment_id,s.submitted,u.name,a.title,c.title AS course_title
+      FROM submissions s JOIN assignments a ON a.id=s.assignment_id
+      JOIN courses c ON c.id=a.course_id JOIN users u ON u.id=s.student_id
+      WHERE s.status='pending' AND (?=1 OR c.teacher_id=?)
+      ORDER BY s.submitted DESC""",(int(owner),teacher)):
+        add("submission-review:"+str(s["id"]),s["title"],
+            s["name"]+" · Submission to review · "+s["course_title"],
+            url_for("learning.assignment_detail",aid=s["assignment_id"]),1)
+    for a in con.execute("""SELECT t.id,t.exam_id,u.name,e.title,c.title AS course_title
+      FROM attempts t JOIN exams e ON e.id=t.exam_id JOIN courses c ON c.id=e.course_id
+      JOIN users u ON u.id=t.student_id WHERE t.submitted IS NOT NULL AND t.passed IS NULL
+      AND (?=1 OR c.teacher_id=?) ORDER BY t.submitted DESC""",(int(owner),teacher)):
+        add("attempt-review:"+str(a["id"]),a["title"],a["name"]+" · Test to review · "+a["course_title"],
+            url_for("learning.review_attempt",tid=a["id"]),1)
+    read={r[0] for r in con.execute("SELECT notice_key FROM notice_reads WHERE student_id=?",(teacher,))}
+    for n in notices:n["unread"]=n["key"] not in read
+    return notices
+
+def notices_for(con,user):
+    return build_notices(con,user["id"]) if user["role"]=="student" else build_teacher_notices(con,user["id"],bool(user["owner"]))
+
 def register_notices(bp,db,require):
     @bp.get("/notifications")
-    @require("student")
+    @require()
     def notifications():
-        return render_template("app.html",page="notifications",notices=build_notices(db(),g.user["id"]))
+        return render_template("app.html",page="notifications",notices=notices_for(db(),g.user))
     @bp.post("/notifications/read")
-    @require("student")
+    @require()
     def read_notifications():
         con=db();student=g.user["id"]
-        notices=build_notices(con,student);key=request.form.get("key","")
+        notices=notices_for(con,g.user);key=request.form.get("key","")
         matches=[n for n in notices if key=="all" or n["key"]==key]
         con.executemany("INSERT OR IGNORE INTO notice_reads VALUES(?,?,?)",[(student,n["key"],int(time.time())) for n in matches])
         con.commit()

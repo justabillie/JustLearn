@@ -195,8 +195,20 @@ if("serviceWorker" in navigator&&window.isSecureContext)navigator.serviceWorker.
 
 function initDetails(){for(const b of document.querySelectorAll("[data-open-details]"))b.addEventListener("click",()=>{const d=document.getElementById(b.dataset.openDetails);if(d){d.open=true;d.querySelector("input:not([type=hidden])")?.focus()}})}
 let personRole="student";
-function filterPeople(){const q=(document.getElementById("people-search")?.value||"").trim().toLowerCase(),status=document.getElementById("people-status")?.value||"all";let count=0;for(const r of document.querySelectorAll(".directory-row")){const show=r.dataset.role===personRole&&(status==="all"||r.dataset.status===status)&&r.dataset.search.includes(q);r.hidden=!show;if(show)count++}const empty=document.getElementById("people-empty");if(empty)empty.hidden=count>0}
-function initPeople(){personRole="student";document.querySelectorAll("[data-person-role]").forEach(b=>b.addEventListener("click",()=>{personRole=b.dataset.personRole;document.querySelectorAll("[data-person-role]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));filterPeople()}));
+function updateInviteStatuses(){
+ for(const row of document.querySelectorAll(".directory-row[data-status=pending]")){
+  const expires=Number(row.dataset.expires);
+  if(expires&&expires<=Date.now()/1000){row.dataset.status="expired";const label=row.querySelector("[data-status-label]");if(label)label.textContent="Expired"}
+ }
+}
+let inviteExpiryTimer=0;
+function scheduleInviteExpiry(){
+ clearTimeout(inviteExpiryTimer);updateInviteStatuses();
+ const times=[...document.querySelectorAll(".directory-row[data-status=pending]")].map(r=>Number(r.dataset.expires)*1000).filter(t=>t>Date.now());
+ if(times.length)inviteExpiryTimer=setTimeout(()=>{updateInviteStatuses();filterPeople();scheduleInviteExpiry()},Math.min(2147483647,Math.max(50,Math.min(...times)-Date.now()+50)));
+}
+function filterPeople(){updateInviteStatuses();const q=(document.getElementById("people-search")?.value||"").trim().toLowerCase(),status=document.getElementById("people-status")?.value||"all";let count=0;for(const r of document.querySelectorAll(".directory-row")){const show=r.dataset.role===personRole&&(status==="all"||r.dataset.status===status)&&r.dataset.search.includes(q);r.hidden=!show;if(show)count++}const empty=document.getElementById("people-empty");if(empty)empty.hidden=count>0}
+function initPeople(){personRole="student";scheduleInviteExpiry();document.querySelectorAll("[data-person-role]").forEach(b=>b.addEventListener("click",()=>{personRole=b.dataset.personRole;document.querySelectorAll("[data-person-role]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));filterPeople()}));
 document.getElementById("people-search")?.addEventListener("input",filterPeople);document.getElementById("people-status")?.addEventListener("change",filterPeople)}
 document.addEventListener("click",e=>{for(const d of document.querySelectorAll(".overflow-menu[open]"))if(!d.contains(e.target))d.open=false});
 
@@ -289,6 +301,7 @@ function cacheable(href){
  if(u.pathname==="/learn/")return q.every(k=>k==="tab")&&(!u.searchParams.has("tab")||["review","lessons"].includes(u.searchParams.get("tab")));
  if(u.pathname==="/learn/assessments")return q.every(k=>k==="tab")&&(!u.searchParams.has("tab")||["tests","tasks"].includes(u.searchParams.get("tab")));
  if(["/me","/people","/learn/leaderboard","/learn/review"].includes(u.pathname))return !u.search;
+ if(/^\/people\/\d+$/.test(u.pathname))return !u.search;
  if(/^\/learn\/(courses|lessons)\/\d+$/.test(u.pathname))return !u.search;
  return false;
 }
@@ -315,7 +328,8 @@ function storePage(href,page){
 function getPageEntry(href){
  const key=pageKey(href),e=pageCache.get(key);
  if(!e)return null;
- if(Date.now()-e.at>PAGE_TTL){e.controller?.abort();pageCache.delete(key);return null}
+ const expiry=Number(e.page?.main.querySelector("[data-invite-expiry]")?.dataset.inviteExpiry||0);
+ if(Date.now()-e.at>PAGE_TTL||(expiry&&e.at<expiry*1000&&Date.now()>=expiry*1000)){e.controller?.abort();pageCache.delete(key);return null}
  return e;
 }
 async function requestPage(href,signal){
@@ -344,7 +358,7 @@ function scheduleWarm(){
  const epoch=warmEpoch;
  warmTimer=setTimeout(async()=>{
   const urls=[...document.querySelectorAll("nav.dock a,.learn-tabs a,.assessment-tabs a")].map(a=>a.href).filter(cacheable);
-  const nearby=[...document.querySelectorAll("main a[href]")].map(a=>a.href).filter(u=>cacheable(u)&&/\/learn\/(courses|lessons)\/\d+$/.test(new URL(u).pathname)).slice(0,1);
+  const nearby=[...document.querySelectorAll("main a[href]")].filter(a=>!a.hidden&&a.getBoundingClientRect().height>0).map(a=>a.href).filter(u=>cacheable(u)&&/^(\/people\/\d+|\/learn\/(courses|lessons)\/\d+)$/.test(new URL(u).pathname)).slice(0,2);
   const unique=[...new Set([...urls,...nearby])].filter(u=>pageKey(u)!==pageKey(renderedUrl));
   for(let i=0;i<unique.length;i+=2){
    if(epoch!==warmEpoch||document.hidden||navController||practiceBusy)return;
@@ -379,6 +393,24 @@ function updateShell(page,{cached=false}={}){
  if(current.length!==next.length||current.some((a,i)=>a.getAttribute("href")!==next[i].getAttribute("href"))){oldDock.replaceWith(newDock);return}
  current.forEach((a,i)=>{const value=next[i].getAttribute("aria-current");if(value)a.setAttribute("aria-current",value);else a.removeAttribute("aria-current")});
 }
+// Show the selected person immediately while the private profile is fetched.
+function previewPerson(href){
+ const url=new URL(href,location.href);
+ if(!/^\/people\/\d+$/.test(url.pathname))return;
+ const row=[...document.querySelectorAll(".directory-row")].find(a=>a.href===url.href);
+ const main=document.querySelector("main");
+ if(!row||!main)return;
+ const title=document.createElement("h1"),name=row.querySelector(".row-copy strong");
+ if(!name)return;
+ title.textContent=name.textContent;
+ const back=document.createElement("a");back.href="/people";back.className="button-link";back.textContent="‹ People";
+ const heading=document.createElement("div");heading.className="profile-heading person-detail";
+ const avatar=row.querySelector(".directory-avatar");if(avatar)heading.append(avatar.cloneNode(true));
+ const detail=document.createElement("span");detail.textContent=row.querySelector(".row-copy small")?.textContent||"";heading.append(detail);
+ const status=document.createElement("p");status.setAttribute("role","status");status.textContent="Loading profile details…";
+ const preview=document.createElement("main");preview.append(back,title,heading,status);main.replaceWith(preview);
+ return true;
+}
 async function softNavigate(href,{pop=false,scroll=0}={}){
  const url=new URL(href,location.href);
  if(url.origin!==location.origin)return;
@@ -389,7 +421,8 @@ async function softNavigate(href,{pop=false,scroll=0}={}){
  navController=controller;
  clearCardCache();
  const progress=setTimeout(()=>{if(generation===navGeneration)root.classList.add("jl-navigating")},180);
- const fallback=target=>{if(pop){if(target!==location.href)location.replace(target);else location.reload()}else location.assign(target)};
+ let previewed=false;
+ const fallback=target=>{if(previewed){location.replace(target);return}if(pop){if(target!==location.href)location.replace(target);else location.reload()}else location.assign(target)};
  try{
   const entry=cacheable(url.href)?getPageEntry(url.href):null;
   let result,cached=false;
@@ -400,9 +433,19 @@ async function softNavigate(href,{pop=false,scroll=0}={}){
     requestPage(url.href).then(fresh=>{if(epoch===warmEpoch&&pageCache.get(pageKey(url.href))===entry&&pageKey(fresh.url)===pageKey(url.href))storePage(url.href,fresh.page)}).catch(()=>{});
    }
   }
-  else if(entry?.promise){result=await entry.promise}
+  else if(entry?.promise){
+   if(!pop&&previewPerson(url.href)){
+    previewed=true;window.history.pushState({jlNav:navSession,jlScroll:0},"",url.href);window.scrollTo(0,0);
+   }
+   result=await entry.promise;
+  }
   if(generation!==navGeneration)return;
-  if(!result)result=await requestPage(url.href,controller.signal);
+  if(!result){
+   if(!pop&&!previewed&&previewPerson(url.href)){
+    previewed=true;window.history.pushState({jlNav:navSession,jlScroll:0},"",url.href);window.scrollTo(0,0);
+   }
+   result=await requestPage(url.href,controller.signal);
+  }
   if(generation!==navGeneration)return;
   const page=result.page,old=document.querySelector("main");
   if(!validPage(page)||!old){invalidatePages();fallback(result.url||url.href);return}
@@ -412,7 +455,7 @@ async function softNavigate(href,{pop=false,scroll=0}={}){
   document.querySelector("#photo-dialog[open]")?.close();
   const finalUrl=new URL(result.url||url.href);finalUrl.hash=url.hash;
   const state={jlNav:navSession,jlScroll:pop?scroll:0};
-  if(pop)window.history.replaceState(state,"",finalUrl.href);else window.history.pushState(state,"",finalUrl.href);
+  if(pop||previewed)window.history.replaceState(state,"",finalUrl.href);else window.history.pushState(state,"",finalUrl.href);
   document.body.className=page.bodyClass;
   document.title=page.title;
   updateShell(page,{cached});
