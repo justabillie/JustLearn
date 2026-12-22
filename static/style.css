@@ -147,3 +147,18 @@ html[data-action-labels="shown"] .dock .action-label{
  clip-path:none;white-space:normal;border:0
 }
 html[data-action-labels="shown"] .icon-action{padding:8px 12px}
+
+/* Compact editors stay on their parent page. */
+.inline-fold{border:1px solid var(--border,#8295a5);border-radius:12px;background:var(--panel);min-width:0}
+.inline-fold>summary{display:flex;align-items:center;gap:8px;min-height:44px;padding:8px 12px;cursor:pointer;list-style:none;font-weight:600}
+.inline-fold>summary::-webkit-details-marker{display:none}
+.inline-fold>summary::after{content:"⌄";margin-left:auto;font-size:18px;line-height:1}
+.inline-fold[open]>summary::after{transform:rotate(180deg)}
+.inline-fold>summary .glyph{width:21px;height:21px;flex:none}
+.inline-fold-content{padding:12px;border-top:1px solid var(--border,#8295a5)}
+.inline-fold-content form+form,.inline-fold-content form+ a{margin-top:12px}
+.section-heading:has(>.inline-fold),.actions:has(>.inline-fold){flex-wrap:wrap}
+.section-heading>.inline-fold[open],.actions>.inline-fold[open]{flex:1 0 100%}
+.account-folds{display:grid;gap:8px}
+.account-folds .inline-fold{background:transparent}
+.inline-fold summary:focus-visible{outline:2px solid var(--blue,#479bd7);outline-offset:2px}

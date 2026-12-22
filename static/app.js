@@ -67,6 +67,10 @@ sheet?.addEventListener("close",()=>{const r=confirmResolve;confirmResolve=null;
 function initForms(scope=document){
  for(const form of scope.querySelectorAll("form")){
  if(form.dataset.bound)continue;form.dataset.bound="1";
+ if(form.matches("[data-inline-form]")){
+  form.addEventListener("submit",event=>{event.preventDefault();submitInline(form,event.submitter)});
+  continue;
+ }
  form.addEventListener("submit",async event=>{
   if(form.dataset.native==="1"){delete form.dataset.native;return}
   if(form.dataset.pending){event.preventDefault();return}
@@ -90,6 +94,42 @@ function initForms(scope=document){
   // Leave the original submit event before requesting a native submission.
   setTimeout(()=>{if(!form.isConnected)return;form.dataset.native="1";form.requestSubmit(submitter||undefined)},0);
  });
+ }
+}
+// Save compact editors without leaving their parent page.
+async function submitInline(form,submitter){
+ if(form.dataset.pending)return;
+ if(form.dataset.confirm&&!await ask(form.dataset.confirm))return;
+ if(form.dataset.pending)return;
+ form.dataset.pending="1";
+ const data=new FormData(form);
+ if(submitter?.name)data.append(submitter.name,submitter.value);
+ if(submitter)submitter.disabled=true;
+ ++navGeneration;navController?.abort();navController=null;
+ root.classList.remove("jl-navigating");invalidatePages(true);
+ const showError=message=>{
+  let alert=form.querySelector("[data-inline-error]");
+  if(!alert){alert=document.createElement("p");alert.dataset.inlineError="1";alert.setAttribute("role","alert");form.append(alert)}
+  alert.textContent=message;
+ };
+ try{
+  const response=await fetch(form.action,{method:"POST",body:data,credentials:"same-origin",headers:{Accept:"text/html"}});
+  if(!response.ok||!response.headers.get("content-type")?.includes("text/html"))throw Error();
+  const doc=new DOMParser().parseFromString(await response.text(),"text/html");
+  const page=capturePage(doc),old=document.querySelector("main");
+  if(!validPage(page)||!old){location.assign(response.url||location.href);return}
+  if(!form.isConnected)return;
+  const target=new URL(response.url||location.href,location.href);
+  const same=target.href===location.href,scroll=window.scrollY;
+  if(!same){saveScroll();history.pushState({jlNav:navSession,jlScroll:0},"",target.href)}
+  document.body.className=page.bodyClass;document.title=page.title;
+  updateShell(page,{cached:false});page.main.classList.add("jl-fast-page");
+  old.replaceWith(page.main);renderedUrl=location.href;initPage();
+  window.scrollTo(0,same?scroll:0);scheduleWarm();
+ }catch{
+  showError("Could not confirm the save. Check your connection and refresh to verify before trying again.");
+ }finally{
+  delete form.dataset.pending;if(submitter)submitter.disabled=false;
  }
 }
 let practiceBusy=false;
