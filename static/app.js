@@ -84,11 +84,11 @@ function initForms(scope=document){
   const msg=form.dataset.confirm||submitter?.dataset.submitConfirm;
   const isAuth=document.body.classList.contains("page-login")||document.body.classList.contains("page-activate");
   if(!msg&&!isAuth){
-   if(new URL(form.action).pathname==="/logout")await window.jlClearOffline?.();
+   if(new URL(form.getAttribute("action")||location.href,location.href).pathname==="/logout")await window.jlClearOffline?.();
    if(form.method.toLowerCase()==="post")invalidatePages(true);form.dataset.pending="1";submitter?.setAttribute("aria-busy","true");deferLoader();return}
   event.preventDefault();form.dataset.pending="1";
   if(msg&&!await ask(msg)){delete form.dataset.pending;return}
-  if(new URL(form.action).pathname==="/logout")await window.jlClearOffline?.();
+  if(new URL(form.getAttribute("action")||location.href,location.href).pathname==="/logout")await window.jlClearOffline?.();
   submitter?.setAttribute("aria-busy","true");
   invalidatePages(true);deferLoader();
   // Leave the original submit event before requesting a native submission.
@@ -439,6 +439,7 @@ function loadProfileBadges(){
  }).catch(()=>profileBadgeCache.delete(url));
 }
 function initPage(){
+ window.initWorkbook?.();
  syncActionLabels(root.dataset.actionLabels==="shown");
  document.querySelectorAll(".dock a").forEach(a=>{
   const label=a.querySelector(".action-label")?.textContent.trim();

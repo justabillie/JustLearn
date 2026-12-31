@@ -1,0 +1,33 @@
+<section data-workbook class="wb" data-mode="{{ 'preview' if preview else 'attempt' }}">
+<div class="wb-head">
+<div><div class="eyebrow">{{ 'TEACHER PREVIEW' if preview else 'N5 · MOCK TEST' }}</div>{{ page_title(exam.title) }}</div>
+{% if preview %}<small>Practice here without creating an attempt. Expand an answer key to check it.</small>
+{% else %}<strong id="exam-clock" data-deadline="{{ attempt.deadline }}" data-server-now="{{ now }}">Deadline {{ fmt(attempt.deadline) }}</strong>{% endif %}
+</div>
+{% if preview %}<div data-sheet>{% else %}<form method="post" id="exam-form" data-sheet>{{ csrf() }}{% endif %}
+<div class="wb-layout">
+<div class="wb-paper">
+<div class="wb-tools"><strong data-original></strong><a data-link target="_blank" rel="noopener">Open PDF ↗</a></div>
+<iframe title="JLPT N5 official question booklet" referrerpolicy="no-referrer"></iframe>
+<details><summary>Page not showing?</summary><p>Open the official PDF above and find the boxed question number, or select the same PDF on your device.</p>
+<label><span data-file-label></span><input type="file" accept="application/pdf" data-local></label></details>
+</div>
+<div class="wb-panel panel">
+<div class="wb-tools"><b data-count></b><small data-status role="status"></small></div>
+<progress max="{{ items|length }}" value="{{ answers|length }}"></progress>
+<select data-jump aria-label="Question group"></select>
+<p data-direction></p>
+{% for q in items %}{% set i=loop.index0 %}
+<div class="wb-item" data-year="{{ q.source.year }}" data-book="{{ q.source.book }}" data-page="{{ q.source.page }}" data-number="{{ q.source.no }}" data-task="{{ q.prompt }}">
+<fieldset><legend>Q{{ loop.index }} · PDF #{{ q.source.no }}</legend>
+<div class="wb-options">
+{% for option in q.options %}<label><input type="radio" name="answer_{{ i }}" value="{{ loop.index0 }}" {% if answers.get(i|string)==loop.index0 %}checked{% endif %}><span>{{ option }}</span></label>{% endfor %}
+</div></fieldset>
+{% if preview %}<details><summary>Answer key</summary><strong>{{ q.options[q.correct] }}</strong></details>{% endif %}
+</div>{% endfor %}
+<div class="wb-tools"><button type="button" data-prev>← Previous</button><button class="primary" type="button" data-next>Next →</button></div>
+<div class="wb-grid"></div>
+{% if not preview %}<button class="primary wb-submit" name="action" value="submit" data-submit-confirm="Submit your answers?">{{ glyph('send') }} Submit test</button>{% endif %}
+</div></div>
+{% if preview %}</div>{% else %}</form>{% endif %}
+</section>

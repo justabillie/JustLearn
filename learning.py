@@ -171,15 +171,15 @@ def register_learning(app, db, require):
                  FROM decks d JOIN lessons l ON l.id=d.lesson_id
                  LEFT JOIN studied_decks sd ON sd.deck_id=d.id AND sd.student_id=?
                  WHERE l.course_id=? AND d.published=1 GROUP BY d.lesson_id""",(g.user["id"],cid)).fetchall()}
-            from assessment import assignment_audience_sql
+            from assessment import assignment_audience_sql, exam_audience_sql
             visible={r[0] for r in db().execute(f"""SELECT d.lesson_id FROM decks d JOIN lessons l ON l.id=d.lesson_id
               WHERE l.course_id=? AND d.published=1
               UNION SELECT x.lesson_id FROM exam_categories x JOIN exams e ON e.id=x.exam_id JOIN lessons l ON l.id=x.lesson_id
-              WHERE l.course_id=? AND e.published=1
+              WHERE l.course_id=? AND e.published=1 AND {exam_audience_sql('e.id','?')}
               UNION SELECT x.lesson_id FROM assignment_categories x JOIN assignments a ON a.id=x.assignment_id JOIN lessons l ON l.id=x.lesson_id
               WHERE l.course_id=? AND a.published=1 AND {assignment_audience_sql("a.id","?")}
               UNION SELECT a.lesson_id FROM lectures a JOIN lessons l ON l.id=a.lesson_id WHERE l.course_id=? AND a.published=1""",
-              (cid,cid,cid,g.user["id"],cid)).fetchall()}
+              (cid,cid,g.user["id"],cid,g.user["id"],cid)).fetchall()}
             lessons=[dict(l,**counts.get(l["id"],dict(total=0,done=0))) for l in lessons if l["id"] in visible]
         return page("course",course=c,instructor=instructor,lessons=lessons,students=students)
 
@@ -389,11 +389,11 @@ def register_learning(app, db, require):
                 d["reviewed"]=reviewed.get(d["id"],0)
                 d["current"]=d["id"]==current
         from lectures import list_lectures
-        from assessment import assignment_audience_sql
+        from assessment import assignment_audience_sql, exam_audience_sql
         tests=[];assignments=[]
         if kind=="tests":
-            tests=db().execute("""SELECT e.* FROM exams e JOIN exam_categories x ON x.exam_id=e.id
-              WHERE x.lesson_id=? AND (?=1 OR e.published=1) ORDER BY e.opens,e.id""",(lid,int(teacher))).fetchall()
+            tests=db().execute(f"""SELECT e.* FROM exams e JOIN exam_categories x ON x.exam_id=e.id
+              WHERE x.lesson_id=? AND (?=1 OR (e.published=1 AND {exam_audience_sql('e.id','?')})) ORDER BY e.opens,e.id""",(lid,int(teacher),student)).fetchall()
         if kind=="assignments":
             assignments=db().execute(f"""SELECT a.* FROM assignments a JOIN assignment_categories x ON x.assignment_id=a.id
               WHERE x.lesson_id=? AND (?=1 OR (a.published=1 AND {assignment_audience_sql("a.id","?")}))

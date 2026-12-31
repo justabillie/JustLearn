@@ -3,15 +3,15 @@
 {% endmacro %}
 {% macro test_fields(e=none) %}
 <label>Test title<input name="title" maxlength="120" required value="{{ e.title if e else '' }}"></label>
-<label>Opens (Myanmar time)<input type="datetime-local" name="opens" required value="{{ local_date(e.opens if e else now) }}"></label>
+<label>Opens (Myanmar time)<input type="datetime-local" name="opens" required value="{{ local_date(e.opens if e and e.opens else now) }}"></label>
 <label>Closes (optional)<input type="datetime-local" name="closes" value="{{ local_date(e.closes) if e else '' }}"></label>
 <label>Duration in minutes<input type="number" name="minutes" min="1" max="180" value="{{ e.minutes if e else 15 }}" required></label>
 <label>Maximum attempts<input type="number" name="max_attempts" min="1" max="50" value="{{ e.max_attempts if e else 2 }}" required></label>
 <label>Pass mark (%)<input type="number" name="pass_mark" min="0" max="100" value="{{ e.pass_mark if e else 70 }}" required></label>
-<label>Questions per attempt (0 = all)<input type="number" name="draw_count" min="0" max="500" value="{{ e.draw_count if e else 0 }}"></label>
+{% if not e or not e.workbook %}<label>Questions per attempt (0 = all)<input type="number" name="draw_count" min="0" max="500" value="{{ e.draw_count if e else 0 }}"></label>
 <label class="check"><input type="checkbox" name="required" value="1" {% if not e or e.required %}checked{% endif %}>Required for next level</label>
 <label class="check"><input type="checkbox" name="retake" value="1" {% if not e or e.retake %}checked{% endif %}>Require retake after failure</label>
-<label class="check"><input type="checkbox" name="manual" value="1" {% if e and e.manual %}checked{% endif %}>Teacher reviews grades</label>
+<label class="check"><input type="checkbox" name="manual" value="1" {% if e and e.manual %}checked{% endif %}>Teacher reviews grades</label>{% else %}<p>30 questions · Teacher approval required</p>{% endif %}
 <label class="check"><input type="checkbox" name="practice" value="1" {% if e and e.practice %}checked{% endif %}>Allow practice after passing</label>
 {% endmacro %}
 {% macro assignment_fields(a=none) %}
@@ -80,7 +80,7 @@
 <form class="panel stack" method="post" action="{{ url_for('learning.create_exam',cid=course.id) if view=='new_test' else url_for('learning.edit_exam',eid=exam.id) }}">{{ csrf() }}
 {% if view=='new_test' %}<input type="hidden" name="builder" value="1">{% if lid %}<input type="hidden" name="lid" value="{{ lid }}">{% endif %}{% endif %}
 {{ test_fields(exam if view=='test_settings' else none) }}
-{% if view=='test_settings' %}<label class="check"><input type="checkbox" name="published" value="1" {% if exam.published %}checked{% endif %}>Published</label>{% endif %}
+{% if view=='test_settings' and not exam.workbook %}<label class="check"><input type="checkbox" name="published" value="1" {% if exam.published %}checked{% endif %}>Published</label>{% endif %}
 <button class="icon-action primary" title="{{ 'Continue to questions' if view=='new_test' else 'Save settings' }}" aria-label="{{ 'Continue to questions' if view=='new_test' else 'Save settings' }}">{{ icon_action('arrow-right','Continue to questions' if view=='new_test' else 'Save settings') }}</button></form>
 {% elif view=='new_question' %}
 {{ page_title('Add question') }}<p>{{ exam.title }}</p>

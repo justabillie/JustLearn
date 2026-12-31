@@ -9,14 +9,16 @@
 <title>JustLearn · 学</title>
 <link rel="icon" href="{{ url_for('static',filename='logo-crisp.svg') }}" type="image/svg+xml">
 <script src="{{ url_for('static',filename='theme.js') }}"></script>
-<link rel="stylesheet" href="{{ url_for('static',filename='style.css',v='fold25') }}">
-<script src="{{ url_for('static',filename='app.js',v='fold25') }}" defer></script>
+<link rel="stylesheet" href="{{ url_for('static',filename='style.css',v='n5review1') }}">
+<script src="{{ url_for('static',filename='app.js',v='n5review1') }}" defer></script>
 <script src="{{ url_for('static',filename='offline-store.js',v='19') }}" defer></script>
 <script src="{{ url_for('static',filename='offline-sync.js',v='19') }}" defer></script>
+<script defer src="{{ url_for('static',filename='workbook.js',v='1') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static',filename='workbook.css',v='1') }}">
 </head>
 <body class="page-{{ page }}{% if view is defined %} view-{{ view }}{% endif %}{% if g.user %} signed-in role-{{ g.user.role }}{% endif %}"{% if g.user %} data-nav-scope="{{ g.user.id }}:{{ session.version }}"{% endif %}>
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{ session.csrf }}">{% endmacro %}
-{% macro glyph(name) %}<svg class="glyph glyph-{{ name }}" viewBox="0 0 24 24" aria-hidden="true"><use href="{{ url_for('static',filename='ui-icons.svg',v='fold25') }}#{{ name }}"></use></svg>{% endmacro %}
+{% macro glyph(name) %}<svg class="glyph glyph-{{ name }}" viewBox="0 0 24 24" aria-hidden="true"><use href="{{ url_for('static',filename='ui-icons.svg',v='n5review1') }}#{{ name }}"></use></svg>{% endmacro %}
 {% macro icon_action(name,label) %}{{ glyph(name) }}<span class="action-label">{{ label }}</span>{% endmacro %}
 {% set parent_url=none %}
 {% if g.user %}
@@ -30,7 +32,8 @@
     {% elif view=='edit_card' %}{% set parent_url=url_for('learning.deck_detail',did=deck.id) %}{% endif %}
   {% elif page=='lecture' %}{% set parent_url=url_for('learning.lesson_detail',lid=lesson.id) %}
   {% elif page=='assessment' %}
-    {% if view in ['take','result','review_attempt'] %}{% set parent_url=url_for('learning.exam_detail',eid=exam.id) %}
+    {% if view in ['take','workbook','preview','review_attempt'] %}{% set parent_url=url_for('learning.exam_detail',eid=exam.id) %}
+    {% elif view=='result' %}{% set parent_url=url_for('learning.assessments',tab='tests') %}
     {% elif view in ['exam_teacher','exam_student','assignment'] %}{% set parent_url=assessment_parent %}
     {% elif view=='index' and parent_course_id %}{% set parent_url=url_for('learning.lesson_detail',lid=parent_lesson_id) if parent_lesson_id else url_for('learning.course_detail',cid=parent_course_id) %}{% endif %}
   {% elif page=='practice' %}

@@ -39,7 +39,10 @@ def snapshot(q,rng,manual):
     item=dict(qid=q["id"],prompt=q["prompt"],image=bool(q["image"]),kind=kind,manual=bool(manual or kind=="essay"))
     if kind in ("mcq","true_false","multiple"):
         options=raw["options"] if isinstance(raw,dict) else raw
-        order=list(range(len(options)));rng.shuffle(order)
+        order=list(range(len(options)))
+        if isinstance(raw,dict) and "source" in raw:
+            item["source"]=raw["source"]
+        else: rng.shuffle(order)
         key=raw["key"] if isinstance(raw,dict) else q["correct"]
         item.update(options=[options[i] for i in order],correct=sorted(order.index(i) for i in key) if kind=="multiple" else order.index(key))
     elif kind=="matching":

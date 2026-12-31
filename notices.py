@@ -3,18 +3,23 @@ import time
 from datetime import datetime
 from flask import g, redirect, render_template, request, url_for
 from practice import ZONE,today,timestamp
-from assessment import assignment_audience_sql
+from assessment import assignment_audience_sql, exam_audience_sql
 
 def build_notices(con,student):
     now=int(time.time());day=today();notices=[]
     def add(key,title,detail,route,priority):
         notices.append(dict(key=key,title=title,detail=detail,url=route,priority=priority))
-    for e in con.execute("""SELECT e.*,c.level,
+    for grade in con.execute("""SELECT a.id,a.correct_count,a.total,e.title FROM exam_reviews r
+      JOIN attempts a ON a.id=r.attempt_id JOIN exams e ON e.id=a.exam_id
+      WHERE a.student_id=? AND r.released IS NOT NULL AND a.passed IS NOT NULL ORDER BY r.released DESC LIMIT 30""",(student,)):
+        add("result:"+str(grade["id"]),grade["title"],f"Result published · {grade['correct_count']}/{grade['total']}",
+            url_for("learning.take_exam",tid=grade["id"]),1)
+    for e in con.execute(f"""SELECT e.*,c.level,
       (SELECT COUNT(*) FROM attempts a WHERE a.exam_id=e.id AND a.student_id=n.student_id) AS attempt_count,
       EXISTS(SELECT 1 FROM attempts a WHERE a.exam_id=e.id AND a.student_id=n.student_id AND a.submitted IS NULL) AS active_attempt,
       EXISTS(SELECT 1 FROM attempts a WHERE a.exam_id=e.id AND a.student_id=n.student_id AND a.submitted IS NOT NULL AND a.passed IS NULL) AS pending_attempt
       FROM exams e JOIN courses c ON c.id=e.course_id JOIN enrollments n ON n.course_id=c.id
-      WHERE n.student_id=? AND c.published=1 AND e.published=1 AND NOT EXISTS(SELECT 1 FROM attempts a WHERE a.exam_id=e.id AND a.student_id=? AND a.passed=1)
+      WHERE n.student_id=? AND c.published=1 AND e.published=1 AND {exam_audience_sql('e.id','n.student_id')} AND NOT EXISTS(SELECT 1 FROM attempts a WHERE a.exam_id=e.id AND a.student_id=? AND a.passed=1)
       ORDER BY e.opens""",(student,student)):
         n=e["attempt_count"];active=e["active_attempt"];pending=e["pending_attempt"]
         if pending:
