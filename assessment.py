@@ -3,6 +3,7 @@ from question_types import author as author_question, snapshot as question_snaps
 import io
 import json
 import random
+from n5_reader import display_items, BookUnavailable
 import time
 from datetime import datetime
 from flask import abort, flash, g, redirect, render_template, request, send_file, url_for
@@ -378,6 +379,10 @@ def register_assessment(bp,db,require,course,value,image):
     def preview_exam(eid):
         e,c=exam(eid,True)
         items=[question_snapshot(q,RNG,e["manual"]) for q in db().execute("SELECT * FROM questions WHERE exam_id=? ORDER BY id",(eid,))]
+        if e["workbook"]:
+            try: visuals=display_items(items)
+            except BookUnavailable: visuals=None
+            return page("preview",exam=e,items=items,visuals=visuals,answers={},preview=True)
         return page("preview",exam=e,items=items,answers={},display_answer=display_answer,preview=True)
 
     @bp.get("/exams/<int:eid>")
@@ -484,6 +489,14 @@ def register_assessment(bp,db,require,course,value,image):
     @bp.post("/exams/<int:eid>/start")
     @require("student")
     def start_exam(eid):
+        # Fetch before taking the database writer lock or starting the timer.
+        e,_=exam(eid)
+        if e["workbook"] and e["opens"]<=now() and (not e["closes"] or e["closes"]>now()):
+            refs=[json.loads(q["options"]) for q in db().execute("SELECT options FROM questions WHERE exam_id=? ORDER BY id",(eid,))]
+            try: display_items(refs)
+            except BookUnavailable:
+                flash("Questions could not load. Please try again. No new attempt was used.")
+                return redirect(url_for("learning.exam_detail",eid=eid))
         con=db();con.execute("BEGIN IMMEDIATE")
         e,c=exam(eid)
         active=con.execute("SELECT * FROM attempts WHERE exam_id=? AND student_id=? AND submitted IS NULL",(eid,uid())).fetchone()
@@ -541,7 +554,9 @@ def register_assessment(bp,db,require,course,value,image):
         if e["workbook"]:
             if request.form.get("action")=="autosave": return "",204
             public=[{k:q[k] for k in ("prompt","source","options")} for q in items]
-            return page("workbook",exam=e,attempt=t,items=public,answers=json.loads(t["answers"]),preview=False)
+            try: visuals=display_items(public)
+            except BookUnavailable: visuals=None
+            return page("workbook",exam=e,attempt=t,items=public,visuals=visuals,answers=json.loads(t["answers"]),preview=False)
         if request.method=="POST":
             nxt=request.form.get("next",type=int)
             return redirect(url_for("learning.take_exam",tid=tid,q=max(0,min(len(items)-1,nxt if nxt is not None else 0))))
@@ -591,7 +606,11 @@ def register_assessment(bp,db,require,course,value,image):
             return redirect(url_for("learning.exam_detail",eid=e["id"]))
         auto=sum(answer_correct(q,answers.get(str(i))) for i,q in enumerate(items))
         review=con.execute("SELECT * FROM exam_reviews WHERE attempt_id=?",(tid,)).fetchone()
-        return page("review_attempt",exam=e,attempt=t,items=items,answers=answers,display_answer=display_answer,
+        visuals=None
+        if e["workbook"]:
+            try: visuals=display_items(items)
+            except BookUnavailable: pass
+        return page("review_attempt",exam=e,attempt=t,items=items,answers=answers,visuals=visuals,display_answer=display_answer,
                     auto=auto,review=review,score_xp=score_xp)
 
     @bp.post("/courses/<int:cid>/assignments")

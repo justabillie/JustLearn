@@ -1,26 +1,52 @@
-.wb-head,.wb-tools{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
-.wb-head #exam-clock{font-variant-numeric:tabular-nums}
-.wb-layout{display:grid;gap:14px;grid-template-columns:minmax(0,1.45fr) minmax(285px,1fr);align-items:start}
-.wb-layout>*{min-width:0}
-.wb-paper{position:sticky;top:78px}
-.wb iframe{width:100%;height:65vh;border:1px solid #8295a570;background:white;border-radius:12px}
-.wb-paper summary,.wb-item summary{cursor:pointer;font-size:13px;color:var(--muted)}
-.wb-panel select{width:100%}
-.wb-item[hidden]{display:none}
-.wb-item fieldset{border:none;padding:0;margin:8px 0;min-width:0}
-.wb-item legend{font-weight:600;font-size:14px}
-.wb-options{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
-.wb-options label{cursor:pointer;display:block;position:relative}
-.wb-options input{position:absolute;width:1px;height:1px;opacity:0}
-.wb-options span{display:grid;place-items:center;border-radius:10px;border:1px solid #8095aa88;font-size:22px;min-height:44px}
-.wb-options input:checked+span{background:#14639a;color:#fff;border-color:#14639a}
-.wb-options input:focus-visible+span{outline:3px solid #d59320}
-.wb-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}
-.wb-grid button{font-size:13px;padding:4px;min-height:36px}
-.wb-grid .answered{background:#146652;color:white}
-.wb-grid .current{outline:2px solid var(--blue);outline-offset:-2px}
-.wb-submit{width:100%;margin-top:14px}
-.wb-submit .glyph,.wb-tools .button-link .glyph{width:20px;height:20px;color:inherit}
+.wb{max-width:760px;margin:0 auto;scroll-margin-top:80px}
+.wb [hidden]{display:none!important}
+.wb-tools,.wb .wb-reveal{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 0 12px}
+.wb .wb-reveal{cursor:pointer;font-size:14px;margin:0;gap:6px}
+.wb-reveal input{width:18px;height:18px;accent-color:var(--blue);margin:0}
+.wb #exam-clock,.wb-tag{font-variant-numeric:tabular-nums;color:var(--blue);border-radius:18px;background:var(--hero);font-size:13px;padding:5px 10px}
+.wb [data-current]{outline:0;color:var(--blue)}
+.wb .wb-card{padding:clamp(14px,3vw,26px);margin:0}
+.wb progress{display:block;width:100%;height:6px;margin:0 0 18px;accent-color:var(--blue);border:none;border-radius:8px;overflow:hidden}
+.wb progress::-webkit-progress-bar{background:var(--line)}
+.wb progress::-webkit-progress-value{background:var(--blue)}
+.wb-item{border:none;padding:0;margin:0;min-width:0}
+.wb-item legend{font-size:14px;line-height:1.8;padding:0;color:var(--muted)}
+.wb-question{display:grid;place-items:center;gap:8px;padding:22px 0;min-height:94px;grid-template-columns:minmax(0,1fr)}
+.wb-ink{display:block;max-width:100%;height:auto;object-fit:contain;mix-blend-mode:multiply;pointer-events:none}
+.wb-picture{max-height:155px}
+[data-theme=dark] .wb-ink{filter:invert(1);mix-blend-mode:screen}
+@media(prefers-color-scheme:dark){[data-theme=system] .wb-ink{filter:invert(1);mix-blend-mode:screen}}
+.wb-options{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.wb-options label{display:block;cursor:pointer;position:relative;margin:0;min-width:0;touch-action:manipulation}
+.wb-options input{position:absolute;opacity:0;width:1px;height:1px;margin:0;padding:0}
+.wb-pick{display:flex;align-items:center;gap:14px;border-radius:15px;border:1.5px solid var(--line);min-height:60px;padding:12px 16px;background:var(--surface);color:var(--ink)}
+.wb-pick img{min-width:0;flex:0 1 auto}
+.wb-num{display:grid;place-items:center;border-radius:50%;background:var(--surface2);color:var(--muted);font-size:15px;font-weight:650;width:30px;height:30px;flex:none}
+@media(hover:hover){.wb-options label:hover .wb-pick{border-color:var(--primary)}}
+.wb-options input:checked+.wb-pick{background:var(--hero);border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue)}
+.wb-options input:checked+.wb-pick .wb-num{background:var(--primary);color:white}
+.wb-options input:focus-visible+.wb-pick{outline:3px solid var(--blue);outline-offset:2px}
+.wb .wb-mark{display:none}
+.wb.show-answers .wb-key,.wb-review .wb-key{background:var(--green-bg);border-color:var(--green)}
+.wb.show-answers .wb-mark,.wb-review b{display:block;margin-left:auto;font-size:20px;color:var(--green)}
+.wb-review .wb-pick{margin:6px 0}
+.wb .wb-nav{margin:20px 0 0}
+.wb-nav button{min-height:42px;min-width:88px}
+.wb .wb-map{margin-top:14px;color:var(--muted);font-size:14px}
+.wb-map summary{cursor:pointer;padding:8px 0}
+.wb-grid{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:6px}
+.wb-grid button{font-size:14px;padding:3px;min-height:38px}
+.wb-grid .answered{background:var(--green-bg);color:var(--green)}
+.wb-grid [aria-current=step]{outline:2px solid var(--blue);outline-offset:-2px}
 .view-exam_teacher .actions{flex-wrap:wrap}
 .view-exam_teacher .actions button{height:auto}
-@media(max-width:850px){.wb-layout{grid-template-columns:1fr}.wb-paper{position:static}.wb iframe{height:45vh}.wb-panel{margin:0}.wb-head{gap:4px}.wb-head .page-title{flex-basis:100%}}
+@media(max-width:570px){
+ .wb-grid{grid-template-columns:repeat(6,minmax(0,1fr))}
+ .wb-pick{padding:10px;gap:9px;min-height:54px}
+ .wb-question{min-height:76px;padding:16px 0}
+ .wb-nav button{min-width:0;padding:8px 11px}
+ .wb-tools{gap:6px}
+}
+
+.wb-title{display:inline-flex;align-items:center;color:var(--ink);gap:8px;font-size:16px;font-weight:650;min-height:36px}
+.wb-title .glyph{height:20px;width:20px}

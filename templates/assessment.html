@@ -47,7 +47,7 @@
 <a class="primary button-link" href="{{ url_for('learning.preview_exam',eid=exam.id) }}">{{ glyph('eye') }} Preview test</a></div>
 <small>{{ exam.minutes }} min · {{ exam.max_attempts }} attempt(s) · Pass {{ exam.pass_mark }}% · {{ (selected|length|string ~ ' selected') if exam.restricted else 'All enrolled students' }}</small>
 {% if exam.published %}<p>{{ fmt(exam.opens) }} → {{ fmt(exam.closes) if exam.closes else 'No closing date' }}</p>{% endif %}
-{% if exam.workbook %}<p>JLPT official workbooks · 2012 & 2018. Check the PDF pages in Preview before opening. Students earn 1 XP per rounded percentage point when you publish a result.</p>{% endif %}
+{% if exam.workbook %}<p>JLPT official workbooks · 2012 & 2018. Preview the questions and check the correct answers before opening. Students earn 1 XP per rounded percentage point when you publish a result.</p>{% endif %}
 <details class="inline-fold"><summary>{{ glyph('people') }} Students & schedule</summary>
 <form class="inline-fold-content stack" method="post" action="{{ url_for('learning.exam_access',eid=exam.id) }}">{{ csrf() }}
 {{ audience_fields(students,exam.restricted,selected) }}
@@ -68,7 +68,7 @@
 {% endif %}
 {% elif view=='exam_student' %}
 {{ page_title(exam.title) }}<section class="panel"><p>{{ exam.minutes }} minutes · Pass {{ exam.pass_mark }}% · {{ rows|length }}/{{ exam.max_attempts }} attempts</p><p>Opens {{ fmt(exam.opens) }}{% if exam.closes %} · Closes {{ fmt(exam.closes) }}{% endif %}</p>
-{% if exam.workbook %}<p>30 questions · Choose ①, ②, ③ or ④ for each PDF question. Your teacher will publish your score and XP after review.</p>{% endif %}
+{% if exam.workbook %}<p>30 questions · Tap an answer to move to the next question. You can go back before submitting. Your teacher will publish your score and XP after review.</p>{% endif %}
 {% if active %}<a class="button-link icon-action" href="{{ url_for('learning.take_exam',tid=active.id) }}" title="Resume test" aria-label="Resume test" data-tooltip="Resume test">{{ icon_action('play','Resume test') }}</a>{% elif allowed %}<form method="post" action="{{ url_for('learning.start_exam',eid=exam.id) }}">{{ csrf() }}<button class="primary icon-action" title="Start test" aria-label="Start test" data-tooltip="Start test">{{ icon_action('play','Start test') }}</button></form>{% else %}<p>Not currently available.</p>{% endif %}</section>
 {% if rows and rows[0].submitted and rows[0].passed==0 and exam.retake %}<p class="message">Retake required. {% if not allowed %}Ask your teacher if you need more attempts.{% endif %}</p>{% endif %}
 <h2>All attempts</h2>{% for t in rows %}<a class="panel tile-link" href="{{ url_for('learning.take_exam',tid=t.id) }}">Attempt {{ t.number }}<span class="arrow">{{ 'Awaiting review' if t.submitted and t.passed is none else t.correct_count|string ~ '/' ~ t.total|string if t.submitted else 'Resume' }}</span></a>{% endfor %}
@@ -88,7 +88,15 @@
 <label>Feedback<textarea name="feedback" maxlength="4000">{{ review.feedback if review else '' }}</textarea></label>
 <div class="actions"><button name="action" value="save">Save privately</button><button class="primary" name="action" value="release" data-submit-confirm="Publish this final score and feedback to the student?">Publish result</button></div></form>
 {% else %}<strong>Published · {{ attempt.correct_count }}/{{ attempt.total }}{% if exam.workbook %} · {{ score_xp(attempt.correct_count,attempt.total) }} XP{% endif %}</strong>{% if review %}<p>{{ review.feedback }}</p>{% endif %}{% endif %}</section>
-{% for q in items %}{% set i=loop.index0 %}<article class="panel"><strong>{{ loop.index }}. {{ q.prompt }}</strong>{% if q.source is defined %}<a target="_blank" rel="noopener" href="https://www.jlpt.jp/samples/sample{{ q.source.year }}/pdf/{{ q.source.book }}.pdf#page={{ q.source.page }}">{{ q.source.year }} · PDF #{{ q.source.no }} ↗</a>{% endif %}{% if q.image %}<img class="card-image" src="{{ url_for('learning.question_image',qid=q.qid) }}" alt="Question image">{% endif %}<p>Answer: {{ display_answer(q,answers.get(i|string)) }}</p><p>{{ 'Grading guide' if q.kind=='essay' else 'Correct' }}: {{ display_answer(q,q.correct) }}</p></article>{% endfor %}
+{% if exam.workbook and visuals %}
+{% from 'workbook_parts.html' import question, choice %}
+{% for v in visuals %}{% set i=loop.index0 %}{% set selected=answers.get(i|string) %}
+<article class="panel wb-review"><strong>Question {{ i+1 }} · {{ 'Not answered' if selected is none else 'Correct' if selected==items[i].correct else 'Incorrect' }}</strong>
+{{ question(v,i) }}
+{% for option in v.choices %}<div class="wb-pick {{ 'wb-key' if loop.index0==items[i].correct else '' }}">
+{{ choice(option,loop.index) }}
+{% if loop.index0==selected %}<small>Selected</small>{% endif %}{% if loop.index0==items[i].correct %}<b>✓</b>{% endif %}</div>{% endfor %}</article>{% endfor %}
+{% else %}{% for q in items %}{% set i=loop.index0 %}<article class="panel"><strong>{{ loop.index }}. {{ q.prompt }}</strong>{% if q.source is defined %}<a target="_blank" rel="noopener" href="https://www.jlpt.jp/samples/sample{{ q.source.year }}/pdf/{{ q.source.book }}.pdf#page={{ q.source.page }}">{{ q.source.year }} · PDF #{{ q.source.no }} ↗</a>{% endif %}{% if q.image %}<img class="card-image" src="{{ url_for('learning.question_image',qid=q.qid) }}" alt="Question image">{% endif %}<p>Answer: {{ display_answer(q,answers.get(i|string)) }}</p><p>{{ 'Grading guide' if q.kind=='essay' else 'Correct' }}: {{ display_answer(q,q.correct) }}</p></article>{% endfor %}{% endif %}
 {% elif view=='result' %}
 {{ page_title('Test results') }}<section class="panel"><h2>{{ exam.title }} · Attempt {{ attempt.number }}</h2>{% if attempt.passed is none %}<h2>{{ 'Awaiting teacher review' if exam.workbook else 'Awaiting teacher correction' }}</h2>{% else %}<h1>{{ (100*attempt.correct_count/attempt.total)|round(1) if attempt.total else 0 }}%</h1><p>{{ attempt.correct_count }}/{{ attempt.total }} correct · {{ 'Passed' if attempt.passed else 'Failed' }} · Pass mark {{ attempt.threshold }}%</p>{% if xp_award is not none %}<strong>+{{ xp_award }} XP</strong>{% endif %}{% if feedback %}<p>{{ feedback.feedback }}</p>{% endif %}{% endif %}</section><a class="button-link icon-action" href="{{ url_for('learning.assessments',tab='tests') }}" title="View tests" aria-label="View tests" data-tooltip="View tests">{{ icon_action('eye','View tests') }}</a>
 {% elif view=='assignment' %}

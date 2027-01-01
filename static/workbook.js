@@ -15,84 +15,70 @@ window.initWorkbook = function () {
   if (!root || root.dataset.ready) return;
   root.dataset.ready = '1';
   const find = name => root.querySelector('[data-' + name + ']');
-  const paper = root.querySelector('iframe'), sheet = find('sheet');
+  const sheet = find('sheet'), preview = root.dataset.mode === 'preview';
   const rows = Array.from(root.querySelectorAll('.wb-item'));
-  const groups = [], files = new Map(), buttons = [];
-  let index = 0, version = 0, saving = false, timer;
-  const preview = root.dataset.mode === 'preview';
-  if (!rows.length) return;
-  rows.forEach((row, i) => {
-    const d = row.dataset, key = d.year + '/' + d.book + '/' + d.page;
-    if (groups.at(-1)?.key !== key) groups.push({ key, d, first: i, rows: [] });
-    const group = groups.length - 1;
-    groups[group].rows.push(row);
+  let index = 0, version = 0, saving = false, advance, pendingSave;
+  const answered = row => !!row.querySelector('input:checked');
+  const buttons = rows.map((row, i) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.textContent = i + 1;
-    b.onclick = () => {
-      show(group);
-      row.scrollIntoView({block: 'nearest'});
-      row.querySelector('input:checked, input').focus({preventScroll:true});
-    };
+    b.onclick = () => {root.querySelector('.wb-map').open = false; show(i)};
     root.querySelector('.wb-grid').append(b);
-    buttons.push(b);
-  });
-  groups.forEach(({first, rows, d}, i) => {
-    const span = rows.length === 1 ? first + 1 : (first + 1) + '–' + (first + rows.length);
-    find('jump').add(new Option('Q' + span + '  ·  ' + d.year + '  /  PDF p. ' + d.page, i));
+    return b;
   });
   function refresh() {
     let count = 0;
     rows.forEach((row, i) => {
-      const answered = !!row.querySelector(':checked');
-      if (answered) count++;
-      buttons[i].classList.toggle('answered', answered);
-      buttons[i].classList.toggle('current', !row.hidden);
-      buttons[i].setAttribute('aria-label', 'Question ' + (i+1) + (answered ? ', answered' : ', blank'));
+      const done = answered(row);
+      if (done) count++;
+      buttons[i].classList.toggle('answered', done);
+      buttons[i].setAttribute('aria-current', i === index ? 'step' : 'false');
+      buttons[i].setAttribute('aria-label', 'Question ' + (i+1) + (done ? ', answered' : ', blank'));
     });
     root.querySelector('progress').value = count;
     find('count').textContent = count + ' / ' + rows.length + ' answered';
-    const submit = sheet.querySelector('[data-submit-confirm]');
-    if (submit) submit.dataset.submitConfirm = count === rows.length ? 'Submit all answers for review?' :
-      (rows.length-count) + ' unanswered. Submit anyway?';
+    const last = index === rows.length - 1;
+    find('next').hidden = last;
+    find('finish').hidden = !last && count < rows.length;
+    if (!preview) find('finish').dataset.submitConfirm = count === rows.length ?
+      'Submit all answers for teacher review?' : (rows.length-count) + ' unanswered. Submit anyway?';
   }
-  function show(n) {
-    index = n;
-    const {d, rows: current} = groups[n];
-    rows.forEach(row => row.hidden = !current.includes(row));
-    find('jump').value = n;
-    find('prev').disabled = n === 0;
-    find('next').disabled = n === groups.length - 1;
-    find('direction').textContent = d.task;
-    find('original').textContent = d.year + ' · p. ' + d.page + ' · #' + current.map(row => row.dataset.number).join(', ');
-    const url = 'https://www.jlpt.jp/samples/sample' + d.year + '/pdf/' + d.book + '.pdf';
-    const target = (files.get(d.year) || url) + '#page=' + d.page + '&view=FitH';
-    find('link').href = url + '#page=' + d.page;
-    if (paper.src !== target) paper.src = target;
-    find('file-label').textContent = d.year + ' · ' + d.book + '.pdf';
-    find('local').value = '';
+  function show(i, initial = false) {
+    clearTimeout(advance);
+    rows[index].hidden = true;
+    index = i;
+    rows[index].hidden = false;
+    find('prev').disabled = index === 0;
+    find('current').textContent = 'Question ' + (index+1) + ' / ' + rows.length;
     refresh();
+    if (!initial) {
+      find('current').focus({preventScroll:true});
+      if (root.getBoundingClientRect().top < 0) root.scrollIntoView({block:'start'});
+    }
   }
-  find('jump').onchange = e => show(Number(e.target.value));
-  find('prev').onclick = () => show(index-1);
-  find('next').onclick = () => show(index+1);
-  find('local').onchange = e => {
-    const file = e.target.files[0], year = groups[index].d.year;
-    if (!file || file.type !== 'application/pdf') return;
-    if (files.has(year)) URL.revokeObjectURL(files.get(year));
-    files.set(year,URL.createObjectURL(file));
-    show(index);
-  };
+  find('prev').onclick = () => show(index - 1);
+  find('next').onclick = () => show(index + 1);
+  if (preview) {
+    find('key').onchange = e => {
+      clearTimeout(advance);
+      root.classList.toggle('show-answers', e.target.checked);
+    };
+    find('finish').onclick = () => {
+      sheet.querySelectorAll('input[type=radio]').forEach(input => input.checked = false);
+      show(0);
+    };
+  }
   async function save() {
-    if (saving || !sheet.isConnected) return;
+    if (saving || !sheet.isConnected || sheet.dataset.native) return;
     saving = true;
     const sent = version;
     const body = new FormData(sheet);
     body.set('action','autosave');
     try {
-      const result = await fetch(location.href, {method:'POST',body,credentials:'same-origin'});
+      const result = await fetch(location.href,{method:'POST',body,credentials:'same-origin',keepalive:true});
       if (result.status !== 204) throw Error();
-      find('status').textContent = 'Saved';
+      if (sent === version) find('status').textContent = 'Saved';
     } catch {
       find('status').textContent = 'Not saved. Choose again or submit to retry.';
     } finally {
@@ -100,19 +86,22 @@ window.initWorkbook = function () {
       if (sent !== version) save();
     }
   }
-  sheet.addEventListener('change', e => {
+  sheet.addEventListener('click', e => {
     if (!e.target.matches('input[type=radio]')) return;
+    clearTimeout(advance);
     refresh();
-    if (preview) return;
-    version++;
-    find('status').textContent = 'Saving…';
-    clearTimeout(timer);
-    timer = setTimeout(save,180);
+    if (!preview) {
+      version++;
+      find('status').textContent = 'Saving…';
+      clearTimeout(pendingSave);
+      pendingSave = setTimeout(save,100);
+    }
+    if (index < rows.length - 1 && !find('key')?.checked) {
+      advance = setTimeout(() => show(index+1),260);
+    }
   });
-  show(0);
-  if (!preview) {
-    const firstBlank = groups.findIndex(g => g.rows.some(r => !r.querySelector(':checked')));
-    if (firstBlank > 0) show(firstBlank);
-  }
+  sheet.addEventListener('submit', () => clearTimeout(advance));
+  const blank = rows.findIndex(row => !answered(row));
+  show(blank < 0 ? rows.length - 1 : blank,true);
 };
 window.initWorkbook();
