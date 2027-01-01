@@ -20,7 +20,12 @@
 .wb-options label{display:block;cursor:pointer;position:relative;margin:0;min-width:0;touch-action:manipulation}
 .wb-options input{position:absolute;opacity:0;width:1px;height:1px;margin:0;padding:0}
 .wb-pick{display:flex;align-items:center;gap:14px;border-radius:15px;border:1.5px solid var(--line);min-height:60px;padding:12px 16px;background:var(--surface);color:var(--ink)}
-.wb-pick img{min-width:0;flex:0 1 auto}
+.wb-text{display:grid;gap:8px;max-width:100%;min-width:0;grid-template-columns:minmax(0,1fr)}
+.wb-line{display:flex;align-items:flex-start;flex-wrap:wrap;row-gap:8px}
+.wb-line .wb-ink{flex:none;max-width:none;height:auto}
+.wb-question .wb-text{width:fit-content}
+.wb-review .wb-pick{flex-wrap:wrap}
+.wb-review .wb-text{flex:1 1 180px}
 .wb-num{display:grid;place-items:center;border-radius:50%;background:var(--surface2);color:var(--muted);font-size:15px;font-weight:650;width:30px;height:30px;flex:none}
 @media(hover:hover){.wb-options label:hover .wb-pick{border-color:var(--primary)}}
 .wb-options input:checked+.wb-pick{background:var(--hero);border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue)}

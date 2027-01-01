@@ -14,7 +14,7 @@
 <script src="{{ url_for('static',filename='offline-store.js',v='19') }}" defer></script>
 <script src="{{ url_for('static',filename='offline-sync.js',v='19') }}" defer></script>
 <script defer src="{{ url_for('static',filename='workbook.js',v='one3') }}"></script>
-<link rel="stylesheet" href="{{ url_for('static',filename='workbook.css',v='one3') }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='workbook.css',v='pitch1') }}">
 </head>
 <body class="page-{{ page }}{% if view is defined %} view-{{ view }}{% endif %}{% if g.user %} signed-in role-{{ g.user.role }}{% endif %}"{% if g.user %} data-nav-scope="{{ g.user.id }}:{{ session.version }}"{% endif %}>
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{ session.csrf }}">{% endmacro %}

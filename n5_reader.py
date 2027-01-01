@@ -79,51 +79,69 @@ def _read(key):
     return content
 
 
-def _wrap_line(part):
-    """Give long, single-line answers room on small phones. Only break at
-    a clear word space. Leave illustrations, dialogues and underlines intact."""
-    width, height = part.size
-    if width <= 790 or height > 82:
-        return part
-    white = part.point(lambda v: 255 if v > 225 else 0)
-    profile = white.resize((width, 1), Image.Resampling.BOX).tobytes()
-    gaps = []
-    start = width // 3
-    for x in range(start, 2*width//3):
-        if profile[x] < 255:
-            if x-start >= 19:
-                gaps.append((start+x)//2)
-            start = x+1
-    if not gaps:
-        return part
-    cut = min(gaps, key=lambda x: abs(x-width//2))
-    out = Image.new("L", (max(cut,width-cut), height*2+18), 255)
-    out.paste(part.crop((0,0,cut,height)),(0,0))
-    out.paste(part.crop((cut,0,width,height)),(0,height+18))
-    return out
+def _text_lines(part, em):
+    """Split at spaces in the print layout so the browser can wrap words."""
+    pitch = em * 2
+    count = max(1, round(part.height / pitch))
+    for n in reversed(range(count)):
+        # The crop ends 9 page units below the last line's centre.
+        end = part.height - round(n * pitch)
+        top = 0 if n == count - 1 else part.height - round((n+1) * pitch)
+        line = part.crop((0, top, part.width, end))
+        ink = line.point(lambda v: 255 if v < 195 else 0)
+        box = ink.getbbox()
+        if not box:
+            continue
+        line = line.crop(box)
+        # Ignore long underline strokes below the baseline when finding
+        # spaces. Keep them in the image, along with the reading above it.
+        ink = ink.crop(box)
+        density = ink.resize((1, ink.height), Image.Resampling.BOX).tobytes()
+        for y in range(max(0,ink.height-8), ink.height):
+            if density[y] > 110:
+                ink.paste(0, (0,y,ink.width,y+1))
+        columns = ink.resize((ink.width, 1), Image.Resampling.BOX).tobytes()
+        start = 0
+        cuts = [0]
+        for x, dark in enumerate(columns):
+            if dark:
+                # A wider space belongs inside a fill-in-the-blank.
+                if (20 <= x-start <= 78 and start >= em*0.65
+                        and x <= line.width-em*0.8):
+                    cuts.append((start+x)//2)
+                start = x+1
+        cuts.append(line.width)
+        yield [line.crop((a,0,b,line.height)) for a,b in zip(cuts,cuts[1:])]
 
 
-def _region(page, bounds, picture=False, wrap=False):
-    part = page.crop(tuple(round(n*4) for n in bounds))
-    ink = part.point(lambda v: 255 if v < 195 else 0).getbbox()
-    if not ink:
-        raise BookUnavailable("Missing question region")
-    part = ImageOps.expand(part.crop(ink), border=5, fill=255)
-    if not picture:
-        part = part.point(lambda v: max(0, min(255, int((v-58)*255/182))))
-    if wrap:
-        part = _wrap_line(part)
+def _image(part, scale):
     buf = io.BytesIO()
     part.save(buf, format="WEBP", quality=91, method=2)
-    return {"w":part.width, "h":part.height,
+    return {"w":round(part.width*scale), "h":round(part.height*scale),
             "uri":"data:image/webp;base64," + b64encode(buf.getvalue()).decode("ascii")}
+
+
+def _region(page, bounds, em=None):
+    part = page.crop(tuple(round(n*4) for n in bounds))
+    if em is None:
+        ink = part.point(lambda v: 255 if v < 195 else 0).getbbox()
+        return _image(ImageOps.expand(part.crop(ink), border=5, fill=255), 1/2.3)
+    # Match both editions at a 20 CSS pixel full-width character pitch.
+    # All the pieces of a line keep the same height, including furigana.
+    part = part.point(lambda v: max(0, min(255, int((v-58)*255/182))))
+    lines = [[_image(piece, 20/em) for piece in line] for line in _text_lines(part, em)]
+    if not lines:
+        raise BookUnavailable("Missing question region")
+    return lines
 
 
 def _item(page, key, number, no, top, first, columns=4):
     newer = key.startswith("18")
     even = number % 2 == 0
     left = (67 if even else 82) if newer else (81 if even else 80)
-    prompt = _region(page, (left, top, 484, first-15))
+    # Source pixels per Japanese character at the 2080px render width.
+    em = 49.55 if newer else 48
+    prompt = _region(page, (left, top, 484, first-15), em)
     drawing = _PICTURES.get((key,no))
     start = (80 if even else 94) if newer else (89 if even else 88)
     pitch = (99.1 if newer else 90)*4/columns
@@ -132,9 +150,9 @@ def _item(page, key, number, no, top, first, columns=4):
         x = start + i%columns*pitch
         y = first + i//columns*(24.8 if newer else 24)
         right = drawing[0]-2 if drawing else min(x+pitch-20,484)
-        choices.append(_region(page,(x,y-14,right,y+9),wrap=True))
+        choices.append(_region(page,(x,y-14,right,y+9),em))
     return {"prompt":prompt,"choices":choices,
-            "picture":_region(page,drawing,True) if drawing else None}
+            "picture":_region(page,drawing) if drawing else None}
 
 
 @lru_cache(maxsize=4)

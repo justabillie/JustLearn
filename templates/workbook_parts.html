@@ -1,9 +1,13 @@
-{% macro region(part,alt,kind='text') %}
-<img class="wb-ink wb-{{ kind }}" src="{{ part.uri }}" alt="{{ alt }}" width="{{ (part.w / 2.3)|round|int }}" height="{{ (part.h / 2.3)|round|int }}" draggable="false">
+{% macro region(lines,alt) %}
+<span class="wb-text" role="img" aria-label="{{ alt }}">
+{% for line in lines %}<span class="wb-line">
+{% for part in line %}<img class="wb-ink" src="{{ part.uri }}" alt="" width="{{ part.w }}" height="{{ part.h }}" draggable="false">{% endfor %}
+</span>{% endfor %}
+</span>
 {% endmacro %}
 {% macro question(v,i) %}
 <div class="wb-question">{{ region(v.prompt,'Question ' ~ (i+1)) }}
-{% if v.picture %}{{ region(v.picture,'Question illustration','picture') }}{% endif %}</div>
+{% if v.picture %}<img class="wb-ink wb-picture" src="{{ v.picture.uri }}" alt="Question illustration" width="{{ v.picture.w }}" height="{{ v.picture.h }}" draggable="false">{% endif %}</div>
 {% endmacro %}
 {% macro choice(part,number) %}
 <span class="wb-num" aria-hidden="true">{{ number }}</span>{{ region(part,'Option ' ~ number) }}
